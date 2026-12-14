@@ -1,3 +1,4 @@
+import type { ThemePreference } from '@prisma/client';
 import { prisma } from '../../lib/db.js';
 
 export async function findUserByIdentifier(identifier: string) {
@@ -134,6 +135,18 @@ export async function updatePassword(userId: string, passwordHash: string): Prom
     data: {
       passwordHash,
       mustChangePassword: false,
+    },
+  });
+}
+
+export async function updateThemePreference(userId: string, theme: ThemePreference) {
+  return prisma.user.update({
+    where: { id: userId },
+    data: { theme },
+    include: {
+      userLocations: {
+        select: { locationId: true },
+      },
     },
   });
 }

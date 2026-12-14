@@ -140,6 +140,21 @@ export function createAuthRouter(options: AuthRouterOptions = {}): Router {
     sendData(res, serializeUser(req.user!));
   });
 
+  router.patch('/me/preferences', authenticate, async (req, res, next) => {
+    try {
+      const { theme } = (req.body ?? {}) as { theme?: unknown };
+      const updated = await authService.updatePreferences({
+        userId: req.user!.id,
+        theme,
+        device: req.header('user-agent'),
+        ip: req.ip,
+      });
+      sendData(res, updated);
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.post('/change-password', authenticate, async (req, res, next) => {
     try {
       const { currentPassword, newPassword } = req.body as {

@@ -1,3 +1,4 @@
+import type { ThemePreference } from '@prisma/client';
 import argon2 from 'argon2';
 import { env } from '../../config/env.js';
 import { writeAuditLog } from '../../lib/audit.js';
@@ -196,4 +197,46 @@ export async function changePassword(params: {
     device: params.device,
     ip: params.ip,
   });
+}
+
+const VALID_THEMES = new Set<ThemePreference>([
+  'CLASSIC',
+  'OCEAN',
+  'TEAL',
+  'LAVENDER',
+  'SAND',
+  'SLATE',
+]);
+
+export async function updatePreferences(params: {
+  userId: string;
+  theme: unknown;
+  device?: string;
+  ip?: string;
+}): Promise<SerializedUser> {
+  if (typeof params.theme !== 'string' || !VALID_THEMES.has(params.theme as ThemePreference)) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid theme preference', [
+      { field: 'theme', message: 'Theme must be one of CLASSIC, OCEAN, TEAL, LAVENDER, SAND, SLATE' },
+    ]);
+  }
+
+  const user = await repo.findUserById(params.userId);
+  if (!user || user.status !== 'ACTIVE') {
+    throw new AppError(401, 'UNAUTHENTICATED', 'Missing or invalid access token');
+  }
+
+  const updated = await repo.updateThemePreference(user.id, params.theme as ThemePreference);
+
+  await writeAuditLog(prisma, {
+    userId: user.id,
+    action: 'PREFERENCES_UPDATED',
+    entity: 'user',
+    entityId: user.id,
+    old: { theme: user.theme },
+    new: { theme: updated.theme },
+    device: params.device,
+    ip: params.ip,
+  });
+
+  return serializeUser(updated);
 }

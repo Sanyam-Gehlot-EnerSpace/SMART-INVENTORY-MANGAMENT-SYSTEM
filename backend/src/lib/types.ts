@@ -1,4 +1,4 @@
-import type { Role, UserStatus } from '@prisma/client';
+import type { Role, ThemePreference, UserStatus } from '@prisma/client';
 
 export interface UserPermissions {
   viewCost: boolean;
@@ -20,6 +20,7 @@ export interface AuthUser {
   role: Role;
   status: UserStatus;
   mustChangePassword: boolean;
+  theme: ThemePreference;
   permissions: UserPermissions;
   locationIds: string[];
   sessionVersion: number;

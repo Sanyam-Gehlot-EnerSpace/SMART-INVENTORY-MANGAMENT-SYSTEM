@@ -123,6 +123,7 @@ export async function authenticateRequest(req: Request): Promise<AuthUser> {
     role: dbUser.role,
     status: dbUser.status,
     mustChangePassword: dbUser.mustChangePassword,
+    theme: dbUser.theme,
     permissions: normalizePermissions(dbUser.permissions),
     locationIds: dbUser.userLocations.map((ul) => ul.locationId),
     sessionVersion: dbUser.sessionVersion,

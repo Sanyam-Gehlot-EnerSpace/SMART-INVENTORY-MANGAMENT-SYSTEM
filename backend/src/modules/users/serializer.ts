@@ -1,4 +1,4 @@
-import type { Role, UserStatus } from '@prisma/client';
+import type { Role, ThemePreference, UserStatus } from '@prisma/client';
 import type { AuthUser, UserPermissions } from '../../lib/types.js';
 
 export interface SerializedUser {
@@ -9,6 +9,7 @@ export interface SerializedUser {
   role: Role;
   status: UserStatus;
   mustChangePassword: boolean;
+  theme: ThemePreference;
   permissions: UserPermissions;
   locationIds: string[];
 }
@@ -37,6 +38,7 @@ export interface UserRecordWithLocations {
   role: Role;
   status: UserStatus;
   mustChangePassword: boolean;
+  theme: ThemePreference;
   permissions: unknown;
   userLocations: Array<{ locationId: string }>;
 }
@@ -55,6 +57,7 @@ export function serializeUser(user: UserRecordWithLocations | AuthUser): Seriali
     role: user.role,
     status: user.status,
     mustChangePassword: user.mustChangePassword,
+    theme: user.theme,
     permissions: normalizePermissions(user.permissions),
     locationIds,
   };
