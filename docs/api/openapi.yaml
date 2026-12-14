@@ -197,6 +197,33 @@ paths:
         "401":
           $ref: "#/components/responses/UnauthorizedError"
 
+  /auth/me/preferences:
+    patch:
+      tags: [Auth]
+      summary: Update current authenticated user preferences
+      operationId: updateMyPreferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePreferencesInput"
+      responses:
+        "200":
+          description: Updated user profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
   /auth/change-password:
     post:
       tags: [Auth]
@@ -2230,6 +2257,20 @@ components:
       enum: [ACTIVE, INACTIVE, BLOCKED, LOCKED]
       example: ACTIVE
 
+    ThemePreference:
+      type: string
+      enum: [CLASSIC, OCEAN, TEAL, LAVENDER, SAND, SLATE]
+      default: CLASSIC
+      example: CLASSIC
+
+    UpdatePreferencesInput:
+      type: object
+      required: [theme]
+      additionalProperties: false
+      properties:
+        theme:
+          $ref: "#/components/schemas/ThemePreference"
+
     Permissions:
       type: object
       required:
@@ -2272,6 +2313,7 @@ components:
         - role
         - status
         - mustChangePassword
+        - theme
         - permissions
         - locationIds
       properties:
@@ -2296,6 +2338,8 @@ components:
         mustChangePassword:
           type: boolean
           example: false
+        theme:
+          $ref: "#/components/schemas/ThemePreference"
         permissions:
           $ref: "#/components/schemas/Permissions"
         locationIds:
