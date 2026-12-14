@@ -279,7 +279,32 @@ describe('Stock module, postMovement, idempotency, concurrency & location scope'
       .set('Authorization', `Bearer ${adminToken}`);
     expect(stockRes.body.data[0].onHand).toBe(12);
 
-    // Reusing key with a different payload returns 409 INVALID_STATE
+    // Reusing key with a different body on the SAME endpoint (/stock/out) returns 409 INVALID_STATE (R10)
+    const outKey = crypto.randomUUID();
+    const firstOut = await request(app)
+      .post('/api/v1/stock/out')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .set('Idempotency-Key', outKey)
+      .send({
+        locationId: mainWarehouseId,
+        lines: [{ itemId, qty: 2 }],
+        purpose: 'SALE',
+      });
+    expect(firstOut.status).toBe(201);
+
+    const sameEndpointMismatch = await request(app)
+      .post('/api/v1/stock/out')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .set('Idempotency-Key', outKey)
+      .send({
+        locationId: mainWarehouseId,
+        lines: [{ itemId, qty: 5 }],
+        purpose: 'SALE',
+      });
+    expect(sameEndpointMismatch.status).toBe(409);
+    expect(sameEndpointMismatch.body.error.code).toBe('INVALID_STATE');
+
+    // Reusing key on a different endpoint also returns 409 INVALID_STATE
     const mismatchRes = await request(app)
       .post('/api/v1/stock/out')
       .set('Authorization', `Bearer ${staffToken}`)

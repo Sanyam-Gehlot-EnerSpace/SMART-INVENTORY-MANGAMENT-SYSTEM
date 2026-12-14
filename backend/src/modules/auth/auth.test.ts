@@ -143,13 +143,14 @@ describe('Auth module (/api/v1/auth)', () => {
     expect(postLogoutRefresh.body.error.code).toBe('UNAUTHENTICATED');
   });
 
-  it('refreshes token via httpOnly cookie on web client', async () => {
+  it('refreshes and logs out via httpOnly cookie with empty body on web client (R9)', async () => {
     const agent = request.agent(app);
     const loginRes = await agent
       .post('/api/v1/auth/login')
       .set('X-Client', 'web')
       .send({ identifier: testEmail, password: initialPassword });
     expect(loginRes.status).toBe(200);
+    const accessToken = loginRes.body.data.accessToken as string;
 
     const refreshRes = await agent
       .post('/api/v1/auth/refresh')
@@ -158,6 +159,19 @@ describe('Auth module (/api/v1/auth)', () => {
     expect(refreshRes.status).toBe(200);
     expect(refreshRes.body.data.accessToken).toBeTypeOf('string');
     expect(refreshRes.body.data.refreshToken).toBeUndefined();
+
+    // Web logout sends no body (cookie-based)
+    const logoutRes = await agent
+      .post('/api/v1/auth/logout')
+      .set('X-Client', 'web')
+      .set('Authorization', `Bearer ${accessToken}`);
+    expect(logoutRes.status).toBe(204);
+
+    // Subsequent cookie refresh fails because cookie was cleared & token revoked
+    const postLogoutRefresh = await agent
+      .post('/api/v1/auth/refresh')
+      .set('X-Client', 'web');
+    expect(postLogoutRefresh.status).toBe(401);
   });
 
   it('enforces mustChangePassword on protected endpoints until password is changed', async () => {
