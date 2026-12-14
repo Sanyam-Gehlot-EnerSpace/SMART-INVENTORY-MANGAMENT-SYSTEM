@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/models/paginated_list.dart';
 import '../../../core/network/api_exception.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../items/domain/movement.dart';
@@ -111,8 +112,26 @@ class RemoteRequestsRepository implements RequestsRepository {
     String? status,
     String? type,
   }) async {
+    final page = await listRequestsPage(
+      status: status,
+      type: type,
+      page: 1,
+      limit: 100,
+    );
+    return page.items;
+  }
+
+  Future<PaginatedList<InventoryRequest>> listRequestsPage({
+    String? status,
+    String? type,
+    int page = 1,
+    int limit = 20,
+  }) async {
     try {
-      final params = <String, dynamic>{};
+      final params = <String, dynamic>{
+        'page': page,
+        'limit': limit,
+      };
       if (status != null) params['status'] = status;
       if (type != null) params['type'] = type;
       final response = await _dio.get<Map<String, dynamic>>(
@@ -120,9 +139,17 @@ class RemoteRequestsRepository implements RequestsRepository {
         queryParameters: params,
       );
       final list = response.data?['data'] as List<dynamic>? ?? const [];
-      return list
+      final meta = response.data?['meta'] as Map<String, dynamic>?;
+      final total = (meta?['total'] as num?)?.toInt() ?? list.length;
+      final items = list
           .map((e) => InventoryRequest.fromJson(e as Map<String, dynamic>))
           .toList();
+      return PaginatedList<InventoryRequest>(
+        items: items,
+        page: page,
+        limit: limit,
+        total: total,
+      );
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);
     }
@@ -264,13 +291,31 @@ class RemoteRequestsRepository implements RequestsRepository {
 
   @override
   Future<List<Movement>> listMyMovements() async {
+    final page = await listMyMovementsPage(page: 1, limit: 100);
+    return page.items;
+  }
+
+  Future<PaginatedList<Movement>> listMyMovementsPage({
+    int page = 1,
+    int limit = 20,
+  }) async {
     try {
-      final response =
-          await _dio.get<Map<String, dynamic>>('/stock/movements');
+      final response = await _dio.get<Map<String, dynamic>>(
+        '/stock/movements',
+        queryParameters: {'page': page, 'limit': limit},
+      );
       final list = response.data?['data'] as List<dynamic>? ?? const [];
-      return list
+      final meta = response.data?['meta'] as Map<String, dynamic>?;
+      final total = (meta?['total'] as num?)?.toInt() ?? list.length;
+      final items = list
           .map((e) => Movement.fromJson(e as Map<String, dynamic>))
           .toList();
+      return PaginatedList<Movement>(
+        items: items,
+        page: page,
+        limit: limit,
+        total: total,
+      );
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);
     }
@@ -305,10 +350,102 @@ final requestsRepositoryProvider = Provider<RequestsRepository>((ref) {
   return RemoteRequestsRepository(ref.watch(dioClientProvider).dio);
 });
 
-final myRequestsProvider = FutureProvider<List<InventoryRequest>>((ref) {
-  return ref.read(requestsRepositoryProvider).listRequests();
-});
+final myRequestsProvider =
+    AsyncNotifierProvider<MyRequestsNotifier, List<InventoryRequest>>(
+  MyRequestsNotifier.new,
+);
 
-final myActivityProvider = FutureProvider<List<Movement>>((ref) {
-  return ref.read(requestsRepositoryProvider).listMyMovements();
-});
+class MyRequestsNotifier extends AsyncNotifier<List<InventoryRequest>> {
+  static const int _pageSize = 20;
+  int _page = 1;
+  int _total = 0;
+  bool _loadingMore = false;
+
+  bool get hasMore => (state.value?.length ?? 0) < _total;
+
+  Future<List<InventoryRequest>> _fetchPage(int page) async {
+    final repo = ref.read(requestsRepositoryProvider);
+    if (repo is RemoteRequestsRepository) {
+      final res = await repo.listRequestsPage(page: page, limit: _pageSize);
+      _page = res.page;
+      _total = res.total;
+      return res.items;
+    }
+    final items = await repo.listRequests();
+    _page = 1;
+    _total = items.length;
+    return items;
+  }
+
+  @override
+  Future<List<InventoryRequest>> build() async {
+    _page = 1;
+    _total = 0;
+    _loadingMore = false;
+    return _fetchPage(1);
+  }
+
+  Future<void> loadMore() async {
+    if (_loadingMore || !hasMore) return;
+    final current = state.value;
+    if (current == null) return;
+    _loadingMore = true;
+    try {
+      final next = await _fetchPage(_page + 1);
+      state = AsyncData([...current, ...next]);
+    } catch (_) {
+    } finally {
+      _loadingMore = false;
+    }
+  }
+}
+
+final myActivityProvider =
+    AsyncNotifierProvider<MyActivityNotifier, List<Movement>>(
+  MyActivityNotifier.new,
+);
+
+class MyActivityNotifier extends AsyncNotifier<List<Movement>> {
+  static const int _pageSize = 20;
+  int _page = 1;
+  int _total = 0;
+  bool _loadingMore = false;
+
+  bool get hasMore => (state.value?.length ?? 0) < _total;
+
+  Future<List<Movement>> _fetchPage(int page) async {
+    final repo = ref.read(requestsRepositoryProvider);
+    if (repo is RemoteRequestsRepository) {
+      final res = await repo.listMyMovementsPage(page: page, limit: _pageSize);
+      _page = res.page;
+      _total = res.total;
+      return res.items;
+    }
+    final items = await repo.listMyMovements();
+    _page = 1;
+    _total = items.length;
+    return items;
+  }
+
+  @override
+  Future<List<Movement>> build() async {
+    _page = 1;
+    _total = 0;
+    _loadingMore = false;
+    return _fetchPage(1);
+  }
+
+  Future<void> loadMore() async {
+    if (_loadingMore || !hasMore) return;
+    final current = state.value;
+    if (current == null) return;
+    _loadingMore = true;
+    try {
+      final next = await _fetchPage(_page + 1);
+      state = AsyncData([...current, ...next]);
+    } catch (_) {
+    } finally {
+      _loadingMore = false;
+    }
+  }
+}

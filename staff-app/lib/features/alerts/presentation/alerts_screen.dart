@@ -82,13 +82,35 @@ class AlertsScreen extends ConsumerWidget {
                       );
                     }
 
-                    return ListView.separated(
-                      padding: const EdgeInsets.all(AppSpace.xl),
-                      itemCount: alerts.length,
-                      separatorBuilder: (_, _) =>
-                          const SizedBox(height: AppSpace.md),
-                      itemBuilder: (context, index) {
-                        final alert = alerts[index];
+                    final notifier = ref.read(alertsListProvider.notifier);
+                    final showLoader = notifier.hasMore;
+                    return NotificationListener<ScrollNotification>(
+                      onNotification: (notification) {
+                        if (notification.metrics.pixels >=
+                            notification.metrics.maxScrollExtent - 200) {
+                          notifier.loadMore();
+                        }
+                        return false;
+                      },
+                      child: ListView.separated(
+                        padding: const EdgeInsets.all(AppSpace.xl),
+                        itemCount: alerts.length + (showLoader ? 1 : 0),
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: AppSpace.md),
+                        itemBuilder: (context, index) {
+                          if (index >= alerts.length) {
+                            return const Padding(
+                              padding: EdgeInsets.symmetric(vertical: AppSpace.md),
+                              child: Center(
+                                child: SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                              ),
+                            );
+                          }
+                          final alert = alerts[index];
                         return GlassCard(
                           padding: EdgeInsets.zero,
                           child: InkWell(
@@ -158,7 +180,8 @@ class AlertsScreen extends ConsumerWidget {
                           ),
                         );
                       },
-                    );
+                    ),
+                  );
                   },
                 ),
               ),

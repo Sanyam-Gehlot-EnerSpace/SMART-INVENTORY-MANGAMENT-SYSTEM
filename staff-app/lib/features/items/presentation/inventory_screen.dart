@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,12 +25,23 @@ class InventoryScreen extends ConsumerStatefulWidget {
 
 class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   final _searchController = TextEditingController();
+  Timer? _searchDebounce;
   bool _openingSheet = false;
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged(String val) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 280), () {
+      if (mounted) {
+        ref.read(inventoryQueryProvider.notifier).setQuery(val);
+      }
+    });
   }
 
   Future<void> _openItem(StockLevel level) async {
@@ -70,8 +83,11 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 TextField(
                   controller: _searchController,
                   textInputAction: TextInputAction.search,
-                  onSubmitted: (val) =>
-                      ref.read(inventoryQueryProvider.notifier).setQuery(val),
+                  onChanged: _onSearchChanged,
+                  onSubmitted: (val) {
+                    _searchDebounce?.cancel();
+                    ref.read(inventoryQueryProvider.notifier).setQuery(val);
+                  },
                   decoration: InputDecoration(
                     hintText: 'Search item or SKU',
                     prefixIcon: const Icon(Icons.search_rounded),
@@ -193,18 +209,40 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     );
                   }
 
-                  return ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpace.xl,
-                      0,
-                      AppSpace.xl,
-                      116,
-                    ),
-                    itemCount: levels.length,
-                    separatorBuilder: (_, _) =>
-                        const SizedBox(height: AppSpace.md),
-                    itemBuilder: (context, index) {
-                      final item = levels[index];
+                  final notifier = ref.read(inventoryStockProvider.notifier);
+                  final showLoader = notifier.hasMore;
+                  return NotificationListener<ScrollNotification>(
+                    onNotification: (notification) {
+                      if (notification.metrics.pixels >=
+                          notification.metrics.maxScrollExtent - 200) {
+                        notifier.loadMore();
+                      }
+                      return false;
+                    },
+                    child: ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpace.xl,
+                        0,
+                        AppSpace.xl,
+                        116,
+                      ),
+                      itemCount: levels.length + (showLoader ? 1 : 0),
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(height: AppSpace.md),
+                      itemBuilder: (context, index) {
+                        if (index >= levels.length) {
+                          return const Padding(
+                            padding: EdgeInsets.symmetric(vertical: AppSpace.md),
+                            child: Center(
+                              child: SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                            ),
+                          );
+                        }
+                        final item = levels[index];
                       final color = switch (item.health) {
                         StockHealth.healthy => AppColors.healthy,
                         StockHealth.low => AppColors.warning,
@@ -302,8 +340,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                         ),
                       );
                     },
-                  );
-                },
+                  ),
+                );
+              },
               ),
             ),
           ),
@@ -337,6 +376,9 @@ class _ItemThumb extends StatelessWidget {
           ? CachedNetworkImage(
               imageUrl: resolved,
               fit: BoxFit.cover,
+              memCacheWidth: 144,
+              memCacheHeight: 144,
+              fadeInDuration: const Duration(milliseconds: 120),
               errorWidget: (_, _, _) => Icon(
                 Icons.inventory_2_outlined,
                 color: tokens.textSecondary,

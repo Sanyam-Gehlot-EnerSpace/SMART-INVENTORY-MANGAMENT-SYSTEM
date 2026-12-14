@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -7,6 +8,12 @@ import 'package:uuid/uuid.dart';
 import '../storage/token_storage.dart';
 import 'api_config.dart';
 import 'api_exception.dart';
+
+dynamic _decodeJsonPayload(String text) => jsonDecode(text);
+
+Future<dynamic> _parseJsonInIsolate(String text) {
+  return compute(_decodeJsonPayload, text);
+}
 
 class DioClient {
   DioClient({
@@ -27,10 +34,10 @@ class DioClient {
           'Accept': 'application/json',
         },
       ),
-    );
+    )..transformer = (BackgroundTransformer()..jsonDecodeCallback = _parseJsonInIsolate);
 
     _refreshDio = refreshDio ??
-        Dio(
+        (Dio(
           BaseOptions(
             baseUrl: resolvedBaseUrl,
             connectTimeout: const Duration(seconds: 15),
@@ -40,7 +47,7 @@ class DioClient {
               'Accept': 'application/json',
             },
           ),
-        );
+        )..transformer = (BackgroundTransformer()..jsonDecodeCallback = _parseJsonInIsolate));
 
     _dio.interceptors.add(
       _AuthInterceptor(
