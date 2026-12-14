@@ -1,11 +1,151 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-brand-500: var(--brand-500);
+  --color-brand-400: var(--brand-400);
+  --color-brand-200: var(--brand-200);
+  --color-brand-100: var(--brand-100);
+  --color-ink: var(--ink-900);
+
+  --color-healthy: var(--healthy);
+  --color-warning: var(--warning);
+  --color-critical: var(--critical);
+  --color-info: var(--info);
+  --color-projected: var(--projected);
+
+  --radius-shell: 40px;
+  --radius-card: 28px;
+  --radius-inner: 20px;
+  --radius-pill: 999px;
+  --radius-bar: 12px;
+
+  --shadow-shell: var(--shadow-shell-val);
+  --shadow-card: var(--shadow-card-val);
+  --shadow-float: var(--shadow-float-val);
+
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :root {
-  --color-bg: #ffffff;
-  --color-surface: #f8fafc;
-  --color-text: #0f172a;
+  color-scheme: light;
+
+  /* Neutrals (DESIGN.md §4.1) */
+  --bg-canvas-start: #8A9BB5;
+  --bg-canvas-end: #B7C3D8;
+  --bg-shell: #EEF2F9;
+  --bg-card: #F8FAFD;
+  --bg-card-raised: #FFFFFF;
+  --bg-muted: #E9EDF5;
+  --border-subtle: rgba(255, 255, 255, 0.7);
+  --border-hairline: rgba(20, 30, 60, 0.06);
+
+  --text-primary: #0F1424;
+  --text-secondary: #5B6478;
+  --text-tertiary: #8F97A8;
+  --text-on-dark: #FFFFFF;
+
+  /* Brand & Accent */
+  --brand-500: #3B5BFF;
+  --brand-400: #6C86FF;
+  --brand-200: #C9D3FF;
+  --brand-100: #E3E8FF;
+  --ink-900: #0B0F1A;
+  --text-on-ink: #FFFFFF;
+
+  /* Semantic */
+  --healthy: #34C985;
+  --healthy-bg: #E4F8EE;
+  --warning: #FF9F43;
+  --warning-bg: #FFF1E0;
+  --critical: #FF5C8A;
+  --critical-bg: #FFE6EE;
+  --info: #3B5BFF;
+  --info-bg: #E3E8FF;
+  --projected: #B7BDCC;
+
+  /* Gradients */
+  --grad-backdrop: linear-gradient(180deg, var(--bg-canvas-start) 0%, var(--bg-canvas-end) 100%);
+  --grad-bar-active: linear-gradient(180deg, #3B5BFF 0%, #8FA2FF 100%);
+  --grad-bar-soft: linear-gradient(180deg, #C9D3FF 0%, #EEF1FF 100%);
+  --grad-hatch-pink-violet: linear-gradient(90deg, #FF5C8A, #8B5CF6);
+
+  /* Elevation & Glass (DESIGN.md §4.5) */
+  --shadow-shell-val: 0 40px 80px -20px rgba(30, 40, 80, 0.35);
+  --shadow-card-val: 0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 8px 24px -12px rgba(30, 40, 80, 0.12);
+  --shadow-float-val: 0 12px 32px -8px rgba(30, 40, 80, 0.25);
+
+  /* Motion (DESIGN.md §4.6) */
+  --dur-fast: 120ms;
+  --dur-base: 240ms;
+  --dur-slow: 600ms;
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Deep Ink Dark Theme (DESIGN.md §13) */
+  --bg-canvas-start: #0B1020;
+  --bg-canvas-end: #1A2340;
+  --bg-shell: #121933;
+  --bg-card: #182044;
+  --bg-card-raised: #1F2955;
+  --bg-muted: #232D5C;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-hairline: rgba(255, 255, 255, 0.08);
+
+  --text-primary: #F2F5FF;
+  --text-secondary: #A7B0CF;
+  --text-tertiary: #7C87AD;
+  --text-on-dark: #FFFFFF;
+
+  --brand-500: #6C86FF;
+  --brand-400: #8FA2FF;
+  --brand-200: rgba(108, 134, 255, 0.35);
+  --brand-100: rgba(108, 134, 255, 0.18);
+  --ink-900: #F2F5FF;
+  --text-on-ink: #0B0F1A;
+
+  --healthy: #45D994;
+  --healthy-bg: rgba(52, 201, 133, 0.16);
+  --warning: #FFB060;
+  --warning-bg: rgba(255, 159, 67, 0.16);
+  --critical: #FF759C;
+  --critical-bg: rgba(255, 92, 138, 0.16);
+  --info: #6C86FF;
+  --info-bg: rgba(108, 134, 255, 0.18);
+  --projected: #647094;
+
+  --shadow-shell-val: 0 40px 80px -20px rgba(0, 0, 0, 0.6);
+  --shadow-card-val: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.4);
+  --shadow-float-val: 0 12px 32px -8px rgba(0, 0, 0, 0.55);
+}
+
+@layer base {
+  html,
+  body {
+    min-height: 100%;
+    background: var(--grad-backdrop);
+    background-attachment: fixed;
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--brand-500);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

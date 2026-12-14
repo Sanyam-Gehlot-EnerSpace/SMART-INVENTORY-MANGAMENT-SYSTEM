@@ -1125,6 +1125,8 @@ export interface components {
              * @example 22222222-2222-4222-8222-222222222221
              */
             locationId: string;
+            /** @example Main Warehouse */
+            locationName?: string;
             /**
              * Format: uuid
              * @example 33333333-3333-4333-8333-333333333331
@@ -1132,6 +1134,10 @@ export interface components {
             binId?: string;
             /** @example A-01-01 */
             binCode?: string;
+            /** @example /uploads/drill.jpg */
+            imageUrl?: string;
+            /** @example pcs */
+            unitSymbol?: string;
             /** @example 25 */
             onHand: number;
             /** @example 2 */
@@ -2688,6 +2694,7 @@ export interface operations {
                 q?: components["parameters"]["QueryParam"];
                 locationId?: string;
                 itemId?: string;
+                categoryId?: string;
                 health?: components["schemas"]["StockHealth"];
             };
             header?: never;

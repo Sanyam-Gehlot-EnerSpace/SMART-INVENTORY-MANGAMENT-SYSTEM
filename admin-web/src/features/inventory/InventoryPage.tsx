@@ -1,0 +1,355 @@
+import { useState } from 'react';
+import { Boxes, Plus } from 'lucide-react';
+import { isApiError } from '../../api/errors';
+import {
+  Badge,
+  Button,
+  Card,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  Input,
+  MiniStockBar,
+  Pagination,
+  Select,
+  SheetContent,
+  Skeleton,
+  type BadgeVariant,
+} from '../../components/ui';
+import { useAuth } from '../auth';
+import {
+  useBrands,
+  useCategories,
+  useLocations,
+  useUnits,
+} from '../warehouses';
+import {
+  useItems,
+  useStock,
+  type Item,
+  type StockHealth,
+  type StockLevel,
+} from './inventory-api';
+import { ItemDetailSheet } from './ItemDetailSheet';
+import { ItemFormSheet } from './ItemFormSheet';
+
+const HEALTH_VARIANT: Record<StockHealth, BadgeVariant> = {
+  HEALTHY: 'healthy',
+  LOW: 'warning',
+  OUT: 'critical',
+};
+
+export function InventoryPage() {
+  const { user } = useAuth();
+  const canEdit = user?.role === 'ADMIN' || user?.permissions.editItems;
+
+  const [search, setSearch] = useState('');
+  const [categoryId, setCategoryId] = useState('');
+  const [locationId, setLocationId] = useState('');
+  const [health, setHealth] = useState<StockHealth | ''>('');
+  const [showArchived, setShowArchived] = useState(false);
+  const [page, setPage] = useState(1);
+
+  const [selectedItem, setSelectedItem] = useState<Item | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<Item | null>(null);
+
+  const itemsQuery = useItems({
+    q: search || undefined,
+    categoryId: categoryId || undefined,
+    archived: showArchived ? true : false,
+    page,
+  });
+
+  const stockQuery = useStock({
+    locationId: locationId || undefined,
+    health: health || undefined,
+  });
+
+  const { data: categoriesData } = useCategories();
+  const { data: brandsData } = useBrands();
+  const { data: unitsData } = useUnits();
+  const { data: locationsData } = useLocations();
+
+  const categories = categoriesData?.data ?? [];
+  const brands = brandsData?.data ?? [];
+  const units = unitsData?.data ?? [];
+  const locations = locationsData?.data ?? [];
+
+  const categoryById = new Map(categories.map((c) => [c.id, c.name]));
+  const unitById = new Map(units.map((u) => [u.id, u.symbol]));
+
+  // Aggregate stock levels by itemId
+  const stockByItem = new Map<string, StockLevel[]>();
+  for (const lvl of stockQuery.data?.data ?? []) {
+    const list = stockByItem.get(lvl.itemId) ?? [];
+    list.push(lvl);
+    stockByItem.set(lvl.itemId, list);
+  }
+
+  const rawItems = itemsQuery.data?.data ?? [];
+  const items =
+    locationId || health
+      ? rawItems.filter((item) => (stockByItem.get(item.id)?.length ?? 0) > 0)
+      : rawItems;
+
+  const openCreate = () => {
+    setEditingItem(null);
+    setFormOpen(true);
+  };
+
+  const openEdit = (item: Item) => {
+    setSelectedItem(null);
+    setEditingItem(item);
+    setFormOpen(true);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-[28px] leading-[34px] font-medium tracking-tight text-[var(--text-primary)]">
+              Inventory
+            </h1>
+            <Badge variant="neutral" className="font-mono">
+              {itemsQuery.data?.meta.total ?? items.length} SKUs
+            </Badge>
+          </div>
+          <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
+            Browse SKUs, stock availability, reorder thresholds, and location balances.
+          </p>
+        </div>
+
+        {canEdit && (
+          <Button onClick={openCreate} showArrow>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Add Item
+          </Button>
+        )}
+      </div>
+
+      {/* Smart Filter Bar */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="w-full sm:w-64">
+          <Input
+            shape="pill"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search SKU, name, barcode..."
+            aria-label="Search inventory"
+          />
+        </div>
+
+        <div className="w-44">
+          <Select
+            shape="pill"
+            aria-label="Filter by category"
+            value={categoryId}
+            onChange={(e) => {
+              setCategoryId(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">All Categories</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <div className="w-44">
+          <Select
+            shape="pill"
+            aria-label="Filter by warehouse"
+            value={locationId}
+            onChange={(e) => setLocationId(e.target.value)}
+          >
+            <option value="">All Locations</option>
+            {locations.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <div className="w-40">
+          <Select
+            shape="pill"
+            aria-label="Filter by stock health"
+            value={health}
+            onChange={(e) => setHealth(e.target.value as StockHealth | '')}
+          >
+            <option value="">All Health</option>
+            <option value="HEALTHY">Healthy</option>
+            <option value="LOW">Low Stock</option>
+            <option value="OUT">Out of Stock</option>
+          </Select>
+        </div>
+
+        <Button
+          variant={showArchived ? 'secondary' : 'ghost'}
+          size="sm"
+          onClick={() => setShowArchived((prev) => !prev)}
+        >
+          {showArchived ? 'Showing Archived' : 'Show Archived'}
+        </Button>
+      </div>
+
+      {itemsQuery.isLoading ? (
+        <Skeleton className="h-72 w-full" />
+      ) : itemsQuery.isError ? (
+        <ErrorState
+          message={
+            isApiError(itemsQuery.error)
+              ? itemsQuery.error.message
+              : 'Unable to load inventory.'
+          }
+          onRetry={() => void itemsQuery.refetch()}
+        />
+      ) : items.length === 0 ? (
+        <EmptyState
+          title="No items found"
+          description="Add your first SKU or adjust your active filters."
+          icon={<Boxes className="h-5 w-5" aria-hidden="true" />}
+          action={
+            canEdit ? (
+              <Button onClick={openCreate} showArrow>
+                Add Item
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <Card className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-[var(--border-hairline)] text-xs font-medium text-[var(--text-secondary)]">
+                <tr>
+                  <th className="px-6 py-3.5">Item</th>
+                  <th className="px-4 py-3.5">Category</th>
+                  <th className="px-4 py-3.5 text-right">On-hand</th>
+                  <th className="px-4 py-3.5 text-right">Reserved</th>
+                  <th className="px-4 py-3.5 text-right">Available</th>
+                  <th className="px-4 py-3.5">Stock Bar</th>
+                  <th className="px-6 py-3.5">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-hairline)]">
+                {items.map((item) => {
+                  const levels = stockByItem.get(item.id) ?? [];
+                  const onHand = levels.reduce((s, l) => s + l.onHand, 0);
+                  const reserved = levels.reduce((s, l) => s + l.reserved, 0);
+                  const available = levels.reduce((s, l) => s + l.available, 0);
+                  const reorderLevel = levels[0]?.reorderLevel;
+                  const worstHealth: StockHealth = levels.some((l) => l.health === 'OUT')
+                    ? 'OUT'
+                    : levels.some((l) => l.health === 'LOW')
+                      ? 'LOW'
+                      : 'HEALTHY';
+                  const unitSymbol = unitById.get(item.unitId) ?? '';
+
+                  return (
+                    <tr
+                      key={item.id}
+                      onClick={() => setSelectedItem(item)}
+                      className="h-14 cursor-pointer transition-colors hover:bg-[var(--bg-card-raised)]"
+                    >
+                      <td className="px-6 py-2">
+                        <div className="font-medium text-[var(--text-primary)]">
+                          {item.name}
+                        </div>
+                        <div className="font-mono text-xs text-[var(--text-tertiary)]">
+                          {item.sku}
+                        </div>
+                      </td>
+                      <td className="px-4 text-[var(--text-secondary)]">
+                        {categoryById.get(item.categoryId) ?? '—'}
+                      </td>
+                      <td className="px-4 text-right font-mono tabular-nums">
+                        {onHand} {unitSymbol}
+                      </td>
+                      <td className="px-4 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                        {reserved}
+                      </td>
+                      <td className="px-4 text-right font-mono font-medium tabular-nums">
+                        {available}
+                      </td>
+                      <td className="px-4">
+                        <MiniStockBar available={available} reorderLevel={reorderLevel} />
+                      </td>
+                      <td className="px-6">
+                        {item.archived ? (
+                          <Badge variant="neutral" dot>
+                            Archived
+                          </Badge>
+                        ) : (
+                          <Badge variant={HEALTH_VARIANT[worstHealth]} dot>
+                            {worstHealth}
+                          </Badge>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {itemsQuery.data?.meta && (
+        <Pagination
+          page={itemsQuery.data.meta.page}
+          limit={itemsQuery.data.meta.limit}
+          total={itemsQuery.data.meta.total}
+          onPageChange={setPage}
+        />
+      )}
+
+      {/* Item Detail Side Sheet */}
+      <Dialog
+        open={Boolean(selectedItem)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedItem(null);
+        }}
+      >
+        <SheetContent>
+          {selectedItem && (
+            <ItemDetailSheet
+              item={selectedItem}
+              categories={categories}
+              brands={brands}
+              units={units}
+              locations={locations}
+              onEdit={openEdit}
+              onClose={() => setSelectedItem(null)}
+            />
+          )}
+        </SheetContent>
+      </Dialog>
+
+      {/* Item Create/Edit Side Sheet */}
+      <Dialog open={formOpen} onOpenChange={setFormOpen}>
+        <SheetContent className="max-w-xl">
+          {formOpen && (
+            <ItemFormSheet
+              item={editingItem}
+              categories={categories}
+              brands={brands}
+              units={units}
+              locations={locations}
+              onClose={() => setFormOpen(false)}
+            />
+          )}
+        </SheetContent>
+      </Dialog>
+    </div>
+  );
+}
