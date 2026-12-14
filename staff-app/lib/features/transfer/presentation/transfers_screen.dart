@@ -23,6 +23,9 @@ class TransfersScreen extends ConsumerWidget {
     final canCreate = user?.role == Role.admin ||
         (user?.permissions.createTransfers ?? false);
     final tokens = context.tokens;
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final stackActions =
+        MediaQuery.sizeOf(context).width < 360 || textScale > 1.4;
 
     return AppBackdrop(
       child: Scaffold(
@@ -30,20 +33,41 @@ class TransfersScreen extends ConsumerWidget {
         body: RefreshIndicator(
           onRefresh: () async => ref.invalidate(transfersListProvider),
           child: ListView(
-            padding: const EdgeInsets.all(AppSpace.xl),
+            padding: AppTheme.pagePadding(context),
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: PillButton(
+              if (stackActions || !canCreate)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    PillButton(
                       label: 'Bin Move',
                       variant: PillButtonVariant.secondary,
                       showArrow: false,
                       height: AppTheme.minTouchTarget,
                       onPressed: () => context.push('/bin-move'),
                     ),
-                  ),
-                  if (canCreate) ...[
+                    if (canCreate) ...[
+                      const SizedBox(height: AppSpace.sm),
+                      PillButton(
+                        label: 'Send Transfer',
+                        height: AppTheme.minTouchTarget,
+                        onPressed: () => context.push('/transfers/new'),
+                      ),
+                    ],
+                  ],
+                )
+              else
+                Row(
+                  children: [
+                    Expanded(
+                      child: PillButton(
+                        label: 'Bin Move',
+                        variant: PillButtonVariant.secondary,
+                        showArrow: false,
+                        height: AppTheme.minTouchTarget,
+                        onPressed: () => context.push('/bin-move'),
+                      ),
+                    ),
                     const SizedBox(width: AppSpace.sm),
                     Expanded(
                       child: PillButton(
@@ -53,11 +77,11 @@ class TransfersScreen extends ConsumerWidget {
                       ),
                     ),
                   ],
-                ],
-              ),
+                ),
               const SizedBox(height: AppSpace.md),
               Wrap(
                 spacing: AppSpace.sm,
+                runSpacing: AppSpace.sm,
                 children: [
                   ChoiceChip(
                     label: const Text('All'),
@@ -143,6 +167,7 @@ class TransfersScreen extends ConsumerWidget {
                                           ],
                                         ),
                                       ),
+                                      const SizedBox(width: AppSpace.sm),
                                       StatusChip(
                                         label: t.status.value,
                                         tone: _tone(t.status),

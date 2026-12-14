@@ -18,6 +18,27 @@ class AppTheme {
     return MediaQuery.disableAnimationsOf(context) ? Duration.zero : duration;
   }
 
+  /// Responsive horizontal padding: 16dp on <360dp small phones, 20dp on standard
+  /// phones, and centered max-680dp content band on tablets (>=720dp).
+  static double horizontalPadding(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    if (width > 720) return (width - 680) / 2;
+    if (width < 360) return AppSpace.lg;
+    return AppSpace.xl;
+  }
+
+  /// Standard scroll-page padding with safe-area and floating bottom-bar clearance.
+  static EdgeInsets pagePadding(
+    BuildContext context, {
+    bool withBottomNav = false,
+    double top = AppSpace.md,
+  }) {
+    final h = horizontalPadding(context);
+    final bottom =
+        (withBottomNav ? 116.0 : AppSpace.x2) + MediaQuery.paddingOf(context).bottom;
+    return EdgeInsets.fromLTRB(h, top, h, bottom);
+  }
+
   static ThemeData light() {
     final colorScheme = ColorScheme.fromSeed(
       seedColor: AppColors.brand500,

@@ -24,12 +24,7 @@ class ProfileShellScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Profile & Settings')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpace.xl,
-          AppSpace.md,
-          AppSpace.xl,
-          116,
-        ),
+        padding: AppTheme.pagePadding(context, withBottomNav: true),
         children: [
           GlassCard(
             child: Column(
@@ -44,11 +39,13 @@ class ProfileShellScreen extends ConsumerWidget {
                         style: AppText.h2.copyWith(color: tokens.textPrimary),
                       ),
                     ),
-                    if (user != null)
+                    if (user != null) ...[
+                      const SizedBox(width: AppSpace.sm),
                       StatusChip(
                         label: user.role.value,
                         tone: StatusTone.info,
                       ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: AppSpace.xs),
@@ -57,22 +54,23 @@ class ProfileShellScreen extends ConsumerWidget {
                   style: AppText.bodySm.copyWith(color: tokens.textSecondary),
                 ),
                 const SizedBox(height: AppSpace.md),
-                Row(
+                Wrap(
+                  spacing: AppSpace.xs,
+                  runSpacing: AppSpace.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      'Location: ',
+                      'Location:',
                       style: AppText.bodySm.copyWith(
                         color: tokens.textSecondary,
                       ),
                     ),
                     if (location != null) ...[
-                      Expanded(
-                        child: Text(
-                          location.name,
-                          style: AppText.body.copyWith(
-                            color: tokens.textPrimary,
-                            fontWeight: FontWeight.w500,
-                          ),
+                      Text(
+                        location.name,
+                        style: AppText.body.copyWith(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                       BinChip(code: location.code),
@@ -143,6 +141,7 @@ class ProfileShellScreen extends ConsumerWidget {
                   const SizedBox(height: AppSpace.sm),
                   Wrap(
                     spacing: AppSpace.sm,
+                    runSpacing: AppSpace.sm,
                     children: [
                       (ThemeMode.system, 'Auto'),
                       (ThemeMode.light, 'Light'),

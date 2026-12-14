@@ -57,13 +57,17 @@ class _ItemSheetState extends ConsumerState<ItemSheet> {
     final unitSymbol = primaryLevel?.unitSymbol;
     final health = primaryLevel?.health ?? StockHealth.healthy;
 
-    return DraggableScrollableSheet(
-      initialChildSize: 0.7,
-      minChildSize: 0.45,
-      maxChildSize: 0.92,
-      expand: false,
-      builder: (context, scrollController) {
-        return Container(
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680),
+        child: DraggableScrollableSheet(
+          initialChildSize: 0.7,
+          minChildSize: 0.45,
+          maxChildSize: 0.92,
+          expand: false,
+          builder: (context, scrollController) {
+            return Container(
           decoration: BoxDecoration(
             color: tokens.cardRaised,
             borderRadius: const BorderRadius.vertical(
@@ -157,12 +161,14 @@ class _ItemSheetState extends ConsumerState<ItemSheet> {
                           ),
                         ),
                         const SizedBox(width: AppSpace.sm),
-                        Text(
-                          unitSymbol != null && unitSymbol.isNotEmpty
-                              ? 'on hand ($unitSymbol)'
-                              : 'on hand',
-                          style: AppText.bodySm.copyWith(
-                            color: tokens.textSecondary,
+                        Flexible(
+                          child: Text(
+                            unitSymbol != null && unitSymbol.isNotEmpty
+                                ? 'on hand ($unitSymbol)'
+                                : 'on hand',
+                            style: AppText.bodySm.copyWith(
+                              color: tokens.textSecondary,
+                            ),
                           ),
                         ),
                       ],
@@ -291,6 +297,8 @@ class _ItemSheetState extends ConsumerState<ItemSheet> {
           ),
         );
       },
+    ),
+    ),
     );
   }
 
@@ -368,6 +376,7 @@ class _LocationsTab extends StatelessWidget {
                         ],
                       ),
                     ),
+                    const SizedBox(width: AppSpace.sm),
                     StatusChip(
                       label: s.health.value,
                       tone: switch (s.health) {
@@ -514,10 +523,14 @@ class _InfoRow extends StatelessWidget {
             label,
             style: AppText.bodySm.copyWith(color: tokens.textSecondary),
           ),
-          Text(
-            value,
-            style: (mono ? AppText.mono : AppText.body).copyWith(
-              color: tokens.textPrimary,
+          const SizedBox(width: AppSpace.sm),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: (mono ? AppText.mono : AppText.body).copyWith(
+                color: tokens.textPrimary,
+              ),
             ),
           ),
         ],
@@ -583,14 +596,20 @@ class _SegmentedTabs extends StatelessWidget {
                 constraints: const BoxConstraints(
                   minHeight: AppTheme.minTouchTarget - 8,
                 ),
-                child: Container(
+                child: AnimatedContainer(
+                  duration:
+                      AppTheme.motionDuration(context, AppTheme.motionFast),
+                  curve: AppTheme.softEase,
                   alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
                   decoration: BoxDecoration(
                     color: selected ? tokens.primaryPillBg : Colors.transparent,
                     borderRadius: BorderRadius.circular(AppRadius.pill),
                   ),
                   child: Text(
                     labels[i],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: AppText.label.copyWith(
                       color: selected
                           ? tokens.primaryPillFg

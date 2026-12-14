@@ -33,26 +33,29 @@ class LocationSelectScreen extends ConsumerWidget {
           ],
         ),
         body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpace.xl,
-              vertical: AppSpace.md,
-            ),
-            child: Builder(
-              builder: (context) {
-                if (authState.isLoading && locations.isEmpty) {
-                  return const AppSkeleton();
-                }
-                if (authState.errorMessage != null && locations.isEmpty) {
-                  return AppErrorState(
+          child: Builder(
+            builder: (context) {
+              if (authState.isLoading && locations.isEmpty) {
+                return Padding(
+                  padding: AppTheme.pagePadding(context),
+                  child: const AppSkeleton(),
+                );
+              }
+              if (authState.errorMessage != null && locations.isEmpty) {
+                return Padding(
+                  padding: AppTheme.pagePadding(context),
+                  child: AppErrorState(
                     message: authState.errorMessage!,
                     onRetry: () => ref
                         .read(authControllerProvider.notifier)
                         .refreshLocations(),
-                  );
-                }
-                if (locations.isEmpty) {
-                  return AppEmptyState(
+                  ),
+                );
+              }
+              if (locations.isEmpty) {
+                return Padding(
+                  padding: AppTheme.pagePadding(context),
+                  child: AppEmptyState(
                     icon: Icons.location_off_outlined,
                     title: 'No assigned locations',
                     subtitle:
@@ -61,13 +64,15 @@ class LocationSelectScreen extends ConsumerWidget {
                     onAction: () => ref
                         .read(authControllerProvider.notifier)
                         .refreshLocations(),
-                  );
-                }
+                  ),
+                );
+              }
 
-                return ListView.separated(
-                  itemCount: locations.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: AppSpace.md),
-                  itemBuilder: (context, index) {
+              return ListView.separated(
+                padding: AppTheme.pagePadding(context),
+                itemCount: locations.length,
+                separatorBuilder: (_, _) => const SizedBox(height: AppSpace.md),
+                itemBuilder: (context, index) {
                     final loc = locations[index];
                     final selected = authState.selectedLocation?.id == loc.id;
                     return GlassCard(
@@ -114,10 +119,13 @@ class LocationSelectScreen extends ConsumerWidget {
                                         ),
                                       ),
                                       const SizedBox(height: AppSpace.xs),
-                                      Row(
+                                      Wrap(
+                                        spacing: AppSpace.sm,
+                                        runSpacing: AppSpace.xs,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
                                         children: [
                                           BinChip(code: loc.code),
-                                          const SizedBox(width: AppSpace.sm),
                                           Text(
                                             loc.type.value,
                                             style: AppText.bodySm.copyWith(
@@ -129,6 +137,7 @@ class LocationSelectScreen extends ConsumerWidget {
                                     ],
                                   ),
                                 ),
+                                const SizedBox(width: AppSpace.sm),
                                 Icon(
                                   selected
                                       ? Icons.check_circle_rounded
@@ -145,8 +154,7 @@ class LocationSelectScreen extends ConsumerWidget {
                     );
                   },
                 );
-              },
-            ),
+            },
           ),
         ),
       ),

@@ -143,17 +143,22 @@ class _TransferReceiveScreenState extends ConsumerState<TransferReceiveScreen> {
     return AppBackdrop(
       child: Scaffold(
         appBar: AppBar(title: const Text('Receive Transfer')),
-        body: Padding(
-          padding: const EdgeInsets.all(AppSpace.xl),
-          child: _loading
-              ? const AppSkeleton(count: 3, height: 84)
-              : _transfer == null
-                  ? AppErrorState(
+        body: _loading
+            ? Padding(
+                padding: AppTheme.pagePadding(context),
+                child: const AppSkeleton(count: 3, height: 84),
+              )
+            : _transfer == null
+                ? Padding(
+                    padding: AppTheme.pagePadding(context),
+                    child: AppErrorState(
                       message: _errorMessage ?? 'Transfer not found.',
                       onRetry: _load,
-                    )
-                  : ListView(
-                      children: [
+                    ),
+                  )
+                : ListView(
+                    padding: AppTheme.pagePadding(context),
+                    children: [
                         OfflineBanner(isOffline: isOffline),
                         if (isOffline) const SizedBox(height: AppSpace.md),
                         if (_errorMessage != null) ...[
@@ -193,15 +198,21 @@ class _TransferReceiveScreenState extends ConsumerState<TransferReceiveScreen> {
                         ],
                         GlassCard(
                           padding: const EdgeInsets.all(AppSpace.lg),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              BinChip(code: _transfer!.number),
-                              StatusChip(
-                                label: _transfer!.status.value,
-                                tone: StatusTone.info,
-                              ),
-                            ],
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: Wrap(
+                              spacing: AppSpace.sm,
+                              runSpacing: AppSpace.xs,
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                BinChip(code: _transfer!.number),
+                                StatusChip(
+                                  label: _transfer!.status.value,
+                                  tone: StatusTone.info,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                         const SizedBox(height: AppSpace.md),
@@ -210,41 +221,51 @@ class _TransferReceiveScreenState extends ConsumerState<TransferReceiveScreen> {
                             padding: const EdgeInsets.only(bottom: AppSpace.md),
                             child: GlassCard(
                               padding: const EdgeInsets.all(AppSpace.lg),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          line.itemName,
-                                          style: AppText.body.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                            color: tokens.textPrimary,
+                              child: SizedBox(
+                                width: double.infinity,
+                                child: Wrap(
+                                  spacing: AppSpace.md,
+                                  runSpacing: AppSpace.sm,
+                                  alignment: WrapAlignment.spaceBetween,
+                                  crossAxisAlignment:
+                                      WrapCrossAlignment.center,
+                                  children: [
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        minWidth: 140,
+                                        maxWidth: 360,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            line.itemName,
+                                            style: AppText.body.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                              color: tokens.textPrimary,
+                                            ),
                                           ),
-                                        ),
-                                        const SizedBox(height: AppSpace.xs),
-                                        Text(
-                                          'Sent: ${line.sentQty}',
-                                          style: AppText.bodySm.copyWith(
-                                            color: tokens.textSecondary,
+                                          const SizedBox(height: AppSpace.xs),
+                                          Text(
+                                            'Sent: ${line.sentQty}',
+                                            style: AppText.bodySm.copyWith(
+                                              color: tokens.textSecondary,
+                                            ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                  QtyStepper(
-                                    value: _receivedQty[line.itemId] ??
-                                        line.sentQty,
-                                    min: 0,
-                                    onChanged: (v) => setState(
-                                      () => _receivedQty[line.itemId] = v,
+                                    QtyStepper(
+                                      value: _receivedQty[line.itemId] ??
+                                          line.sentQty,
+                                      min: 0,
+                                      onChanged: (v) => setState(
+                                        () => _receivedQty[line.itemId] = v,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -266,7 +287,6 @@ class _TransferReceiveScreenState extends ConsumerState<TransferReceiveScreen> {
                         ),
                       ],
                     ),
-        ),
       ),
     );
   }

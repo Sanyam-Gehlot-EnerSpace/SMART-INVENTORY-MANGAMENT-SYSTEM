@@ -23,19 +23,31 @@ class HomeScreen extends ConsumerWidget {
 
     final firstName = (authState.user?.name ?? 'Staff').split(' ').first;
     final location = authState.selectedLocation;
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final useSingleColumnActions =
+        MediaQuery.sizeOf(context).width < 360 && textScale > 1.35;
 
     return Scaffold(
       appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Hi, $firstName', style: AppText.h1),
+            Text(
+              'Hi, $firstName',
+              style: AppText.h1,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
             if (location != null)
               Row(
                 children: [
-                  Text(
-                    location.name,
-                    style: AppText.bodySm.copyWith(color: tokens.textSecondary),
+                  Flexible(
+                    child: Text(
+                      location.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.bodySm.copyWith(color: tokens.textSecondary),
+                    ),
                   ),
                   const SizedBox(width: AppSpace.sm),
                   BinChip(code: location.code),
@@ -43,7 +55,7 @@ class HomeScreen extends ConsumerWidget {
               ),
           ],
         ),
-        toolbarHeight: 72,
+        toolbarHeight: 72 * textScale.clamp(1.0, 1.6),
         actions: [
           IconButton(
             tooltip: 'Alerts',
@@ -55,11 +67,10 @@ class HomeScreen extends ConsumerWidget {
       body: RefreshIndicator(
         onRefresh: () => ref.read(homeControllerProvider.notifier).refresh(),
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.xl,
-            AppSpace.sm,
-            AppSpace.xl,
-            116,
+          padding: AppTheme.pagePadding(
+            context,
+            withBottomNav: true,
+            top: AppSpace.sm,
           ),
           children: [
             Text(
@@ -67,14 +78,9 @@ class HomeScreen extends ConsumerWidget {
               style: AppText.h2.copyWith(color: tokens.textPrimary),
             ),
             const SizedBox(height: AppSpace.md),
-            GridView.count(
-              crossAxisCount: 2,
-              crossAxisSpacing: AppSpace.md,
-              mainAxisSpacing: AppSpace.md,
-              childAspectRatio: 1.75,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              children: [
+            _QuickActionsGrid(
+              singleColumn: useSingleColumnActions,
+              tiles: [
                 _QuickActionTile(
                   icon: Icons.south_west_rounded,
                   label: 'Receive',
@@ -172,6 +178,7 @@ class HomeScreen extends ConsumerWidget {
                                       ],
                                     ),
                                   ),
+                                  const SizedBox(width: AppSpace.sm),
                                   StatusChip(
                                     label: task.priority.value,
                                     tone: task.priority == TaskPriority.high
@@ -228,6 +235,7 @@ class HomeScreen extends ConsumerWidget {
                                               ),
                                             ),
                                           ),
+                                          const SizedBox(width: AppSpace.sm),
                                           StatusChip(
                                             label: alert.type,
                                             tone: StatusTone.warning,
@@ -304,6 +312,7 @@ class HomeScreen extends ConsumerWidget {
                                       ],
                                     ),
                                   ),
+                                  const SizedBox(width: AppSpace.sm),
                                   StatusChip(
                                     label: req.status,
                                     tone: _requestTone(req.status),
@@ -335,7 +344,54 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-class _QuickActionTile extends StatelessWidget {
+class _QuickActionsGrid extends StatelessWidget {
+  const _QuickActionsGrid({
+    required this.tiles,
+    required this.singleColumn,
+  });
+
+  final List<Widget> tiles;
+  final bool singleColumn;
+
+  @override
+  Widget build(BuildContext context) {
+    if (singleColumn) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < tiles.length; i++) ...[
+            if (i > 0) const SizedBox(height: AppSpace.md),
+            tiles[i],
+          ],
+        ],
+      );
+    }
+
+    return Column(
+      children: [
+        for (var i = 0; i < tiles.length; i += 2) ...[
+          if (i > 0) const SizedBox(height: AppSpace.md),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: tiles[i]),
+                const SizedBox(width: AppSpace.md),
+                Expanded(
+                  child: i + 1 < tiles.length
+                      ? tiles[i + 1]
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _QuickActionTile extends StatefulWidget {
   const _QuickActionTile({
     required this.icon,
     required this.label,
@@ -351,42 +407,59 @@ class _QuickActionTile extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_QuickActionTile> createState() => _QuickActionTileState();
+}
+
+class _QuickActionTileState extends State<_QuickActionTile> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    return GlassCard(
-      padding: EdgeInsets.zero,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        onTap: () {
-          AppTheme.hapticTap();
-          onTap();
-        },
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: AppTheme.minTouchTarget),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpace.lg,
-              vertical: AppSpace.md,
+    return AnimatedScale(
+      scale: _pressed ? 0.97 : 1.0,
+      duration: AppTheme.motionDuration(context, AppTheme.motionFast),
+      curve: AppTheme.softEase,
+      child: GlassCard(
+        padding: EdgeInsets.zero,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.card),
+          onHighlightChanged: (v) {
+            if (_pressed != v) setState(() => _pressed = v);
+          },
+          onTap: () {
+            AppTheme.hapticTap();
+            widget.onTap();
+          },
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: AppTheme.minTouchTarget + 16,
             ),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor: tint,
-                  child: Icon(icon, color: iconColor, size: 20),
-                ),
-                const SizedBox(width: AppSpace.md),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: AppText.body.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: tokens.textPrimary,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpace.lg,
+                vertical: AppSpace.md,
+              ),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: widget.tint,
+                    child: Icon(widget.icon, color: widget.iconColor, size: 20),
                   ),
-                ),
-              ],
+                  const SizedBox(width: AppSpace.md),
+                  Expanded(
+                    child: Text(
+                      widget.label,
+                      style: AppText.body.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: tokens.textPrimary,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

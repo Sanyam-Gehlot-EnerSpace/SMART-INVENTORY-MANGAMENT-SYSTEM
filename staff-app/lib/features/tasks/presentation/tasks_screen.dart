@@ -29,37 +29,43 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
       appBar: AppBar(title: const Text('Tasks')),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
-            child: Row(
-              children: [
-                ChoiceChip(
-                  label: const Text('All'),
-                  selected: _filter == null,
-                  onSelected: (_) {
-                    AppTheme.hapticTap();
-                    setState(() => _filter = null);
-                  },
-                ),
-                const SizedBox(width: AppSpace.sm),
-                ChoiceChip(
-                  label: const Text('Transfers'),
-                  selected: _filter == TaskType.receiveTransfer,
-                  onSelected: (_) {
-                    AppTheme.hapticTap();
-                    setState(() => _filter = TaskType.receiveTransfer);
-                  },
-                ),
-                const SizedBox(width: AppSpace.sm),
-                ChoiceChip(
-                  label: const Text('Requests'),
-                  selected: _filter == TaskType.fixRequest,
-                  onSelected: (_) {
-                    AppTheme.hapticTap();
-                    setState(() => _filter = TaskType.fixRequest);
-                  },
-                ),
-              ],
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.symmetric(
+                horizontal: AppTheme.horizontalPadding(context),
+              ),
+              child: Row(
+                children: [
+                  ChoiceChip(
+                    label: const Text('All'),
+                    selected: _filter == null,
+                    onSelected: (_) {
+                      AppTheme.hapticTap();
+                      setState(() => _filter = null);
+                    },
+                  ),
+                  const SizedBox(width: AppSpace.sm),
+                  ChoiceChip(
+                    label: const Text('Transfers'),
+                    selected: _filter == TaskType.receiveTransfer,
+                    onSelected: (_) {
+                      AppTheme.hapticTap();
+                      setState(() => _filter = TaskType.receiveTransfer);
+                    },
+                  ),
+                  const SizedBox(width: AppSpace.sm),
+                  ChoiceChip(
+                    label: const Text('Requests'),
+                    selected: _filter == TaskType.fixRequest,
+                    onSelected: (_) {
+                      AppTheme.hapticTap();
+                      setState(() => _filter = TaskType.fixRequest);
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: AppSpace.md),
@@ -69,7 +75,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                   ref.read(homeControllerProvider.notifier).refresh(),
               child: homeAsync.when(
                 loading: () => ListView(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
+                  padding: AppTheme.pagePadding(context, top: 0),
                   children: const [AppSkeleton(count: 3, height: 84)],
                 ),
                 error: (err, _) => AppErrorState(
@@ -85,6 +91,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                       : data.tasks.where((t) => t.type == _filter).toList();
                   if (tasks.isEmpty) {
                     return ListView(
+                      padding: AppTheme.pagePadding(context, withBottomNav: true),
                       children: const [
                         AppEmptyState(
                           icon: Icons.task_alt_rounded,
@@ -96,11 +103,10 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                   }
 
                   return ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpace.xl,
-                      0,
-                      AppSpace.xl,
-                      116,
+                    padding: AppTheme.pagePadding(
+                      context,
+                      withBottomNav: true,
+                      top: 0,
                     ),
                     itemCount: tasks.length,
                     separatorBuilder: (_, _) =>
@@ -144,6 +150,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                                     ],
                                   ),
                                 ),
+                                const SizedBox(width: AppSpace.sm),
                                 StatusChip(
                                   label: task.priority.value,
                                   tone: task.priority == TaskPriority.high

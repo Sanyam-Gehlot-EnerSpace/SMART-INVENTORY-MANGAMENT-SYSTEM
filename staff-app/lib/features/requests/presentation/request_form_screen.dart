@@ -422,6 +422,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
       ref.invalidate(inventoryStockProvider);
       if (!mounted) return;
       AppTheme.hapticSuccess();
+      if (!mounted) return;
       Navigator.of(context).maybePop();
     } on ApiException catch (e) {
       if (mounted) {
@@ -449,17 +450,20 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
           title: Text(_isResubmit ? 'Resubmit Request' : 'New Request'),
         ),
         body: _loadingMeta
-            ? const Padding(
-                padding: EdgeInsets.all(AppSpace.xl),
-                child: AppSkeleton(count: 3, height: 80),
+            ? Padding(
+                padding: AppTheme.pagePadding(context),
+                child: const AppSkeleton(count: 3, height: 80),
               )
             : _metaErrorMessage != null
-                ? AppErrorState(
-                    message: _metaErrorMessage!,
-                    onRetry: _loadInitialData,
+                ? Padding(
+                    padding: AppTheme.pagePadding(context),
+                    child: AppErrorState(
+                      message: _metaErrorMessage!,
+                      onRetry: _loadInitialData,
+                    ),
                   )
                 : ListView(
-                padding: const EdgeInsets.all(AppSpace.xl),
+                padding: AppTheme.pagePadding(context),
                 children: [
                   OfflineBanner(isOffline: isOffline),
                   if (isOffline) const SizedBox(height: AppSpace.md),
@@ -510,13 +514,17 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                           const SizedBox(height: AppSpace.md),
                           DropdownButtonFormField<String>(
                             initialValue: _newCategoryId,
+                            isExpanded: true,
                             decoration:
                                 const InputDecoration(labelText: 'Category'),
                             items: _categories
                                 .map(
                                   (c) => DropdownMenuItem(
                                     value: c.id,
-                                    child: Text(c.name),
+                                    child: Text(
+                                      c.name,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 )
                                 .toList(),
@@ -526,13 +534,17 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                           const SizedBox(height: AppSpace.md),
                           DropdownButtonFormField<String>(
                             initialValue: _newUnitId,
+                            isExpanded: true,
                             decoration:
                                 const InputDecoration(labelText: 'Unit'),
                             items: _units
                                 .map(
                                   (u) => DropdownMenuItem(
                                     value: u.id,
-                                    child: Text('${u.name} (${u.symbol})'),
+                                    child: Text(
+                                      '${u.name} (${u.symbol})',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 )
                                 .toList(),
@@ -553,32 +565,11 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _skuController,
-                                  onSubmitted: _lookupItem,
-                                  decoration: InputDecoration(
-                                    hintText: 'Enter barcode or SKU',
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadius.inner,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: AppSpace.sm),
-                              SizedBox(
-                                height: AppTheme.minTouchTarget,
-                                child: FilledButton(
-                                  onPressed: () =>
-                                      _lookupItem(_skuController.text),
-                                  child: const Text('Find'),
-                                ),
-                              ),
-                            ],
+                          CodeLookupBar(
+                            controller: _skuController,
+                            actionLabel: 'Find',
+                            wrapInCard: false,
+                            onSubmit: _lookupItem,
                           ),
                           if (_item != null) ...[
                             const SizedBox(height: AppSpace.md),
@@ -592,7 +583,9 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                           ],
                           const SizedBox(height: AppSpace.lg),
                           if (_type == 'ADJUSTMENT') ...[
-                            Row(
+                            Wrap(
+                              spacing: AppSpace.sm,
+                              runSpacing: AppSpace.sm,
                               children: [
                                 ChoiceChip(
                                   label: const Text('Decrease (-)'),
@@ -601,7 +594,6 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                                     () => _isPositiveAdjustment = false,
                                   ),
                                 ),
-                                const SizedBox(width: AppSpace.sm),
                                 ChoiceChip(
                                   label: const Text('Increase (+)'),
                                   selected: _isPositiveAdjustment,
@@ -613,20 +605,26 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                             ),
                             const SizedBox(height: AppSpace.md),
                           ],
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                'Quantity',
-                                style: AppText.body
-                                    .copyWith(color: tokens.textPrimary),
-                              ),
-                              QtyStepper(
-                                value: _qty,
-                                min: 1,
-                                onChanged: (v) => setState(() => _qty = v),
-                              ),
-                            ],
+                          SizedBox(
+                            width: double.infinity,
+                            child: Wrap(
+                              spacing: AppSpace.md,
+                              runSpacing: AppSpace.sm,
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  'Quantity',
+                                  style: AppText.body
+                                      .copyWith(color: tokens.textPrimary),
+                                ),
+                                QtyStepper(
+                                  value: _qty,
+                                  min: 1,
+                                  onChanged: (v) => setState(() => _qty = v),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
@@ -668,36 +666,53 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                           ),
                         ),
                         const SizedBox(height: AppSpace.sm),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: PillButton(
-                                label: 'Camera',
-                                icon: Icons.camera_alt_outlined,
-                                variant: PillButtonVariant.secondary,
-                                showArrow: false,
-                                isLoading: _uploadingPhoto,
-                                height: AppTheme.minTouchTarget,
-                                onPressed: _uploadingPhoto
-                                    ? null
-                                    : () => _attachPhoto(fromCamera: true),
-                              ),
-                            ),
-                            const SizedBox(width: AppSpace.sm),
-                            Expanded(
-                              child: PillButton(
-                                label: 'Gallery',
-                                icon: Icons.photo_library_outlined,
-                                variant: PillButtonVariant.secondary,
-                                showArrow: false,
-                                isLoading: _uploadingPhoto,
-                                height: AppTheme.minTouchTarget,
-                                onPressed: _uploadingPhoto
-                                    ? null
-                                    : () => _attachPhoto(fromCamera: false),
-                              ),
-                            ),
-                          ],
+                        Builder(
+                          builder: (context) {
+                            final textScale =
+                                MediaQuery.textScalerOf(context).scale(14) / 14;
+                            final stackPhotos =
+                                MediaQuery.sizeOf(context).width < 360 &&
+                                    textScale > 1.4;
+                            final cameraBtn = PillButton(
+                              label: 'Camera',
+                              icon: Icons.camera_alt_outlined,
+                              variant: PillButtonVariant.secondary,
+                              showArrow: false,
+                              isLoading: _uploadingPhoto,
+                              height: AppTheme.minTouchTarget,
+                              onPressed: _uploadingPhoto
+                                  ? null
+                                  : () => _attachPhoto(fromCamera: true),
+                            );
+                            final galleryBtn = PillButton(
+                              label: 'Gallery',
+                              icon: Icons.photo_library_outlined,
+                              variant: PillButtonVariant.secondary,
+                              showArrow: false,
+                              isLoading: _uploadingPhoto,
+                              height: AppTheme.minTouchTarget,
+                              onPressed: _uploadingPhoto
+                                  ? null
+                                  : () => _attachPhoto(fromCamera: false),
+                            );
+                            if (stackPhotos) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  cameraBtn,
+                                  const SizedBox(height: AppSpace.sm),
+                                  galleryBtn,
+                                ],
+                              );
+                            }
+                            return Row(
+                              children: [
+                                Expanded(child: cameraBtn),
+                                const SizedBox(width: AppSpace.sm),
+                                Expanded(child: galleryBtn),
+                              ],
+                            );
+                          },
                         ),
                         if (_photoUrls.isNotEmpty) ...[
                           const SizedBox(height: AppSpace.sm),

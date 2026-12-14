@@ -61,9 +61,12 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
           ],
         ),
         body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpace.xl),
-            child: GlassCard(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.all(AppTheme.horizontalPadding(context)),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: GlassCard(
               child: Form(
                 key: _formKey,
                 child: Column(
@@ -145,6 +148,8 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                   ],
                 ),
               ),
+            ),
+          ),
             ),
           ),
         ),

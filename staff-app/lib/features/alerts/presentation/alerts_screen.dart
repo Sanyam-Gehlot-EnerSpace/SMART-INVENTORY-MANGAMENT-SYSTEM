@@ -25,32 +25,38 @@ class AlertsScreen extends ConsumerWidget {
         appBar: AppBar(title: const Text('Alerts')),
         body: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
-              child: Row(
-                children: [
-                  ChoiceChip(
-                    label: const Text('All'),
-                    selected: !unreadOnly,
-                    onSelected: (_) {
-                      AppTheme.hapticTap();
-                      ref
-                          .read(alertsUnreadOnlyProvider.notifier)
-                          .setUnreadOnly(false);
-                    },
-                  ),
-                  const SizedBox(width: AppSpace.sm),
-                  ChoiceChip(
-                    label: const Text('Unread'),
-                    selected: unreadOnly,
-                    onSelected: (_) {
-                      AppTheme.hapticTap();
-                      ref
-                          .read(alertsUnreadOnlyProvider.notifier)
-                          .setUnreadOnly(true);
-                    },
-                  ),
-                ],
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.symmetric(
+                  horizontal: AppTheme.horizontalPadding(context),
+                ),
+                child: Row(
+                  children: [
+                    ChoiceChip(
+                      label: const Text('All'),
+                      selected: !unreadOnly,
+                      onSelected: (_) {
+                        AppTheme.hapticTap();
+                        ref
+                            .read(alertsUnreadOnlyProvider.notifier)
+                            .setUnreadOnly(false);
+                      },
+                    ),
+                    const SizedBox(width: AppSpace.sm),
+                    ChoiceChip(
+                      label: const Text('Unread'),
+                      selected: unreadOnly,
+                      onSelected: (_) {
+                        AppTheme.hapticTap();
+                        ref
+                            .read(alertsUnreadOnlyProvider.notifier)
+                            .setUnreadOnly(true);
+                      },
+                    ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: AppSpace.md),
@@ -59,8 +65,7 @@ class AlertsScreen extends ConsumerWidget {
                 onRefresh: () async => ref.invalidate(alertsListProvider),
                 child: alertsAsync.when(
                   loading: () => ListView(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: AppSpace.xl),
+                    padding: AppTheme.pagePadding(context, top: 0),
                     children: const [AppSkeleton(count: 3, height: 84)],
                   ),
                   error: (err, _) => AppErrorState(
@@ -72,6 +77,7 @@ class AlertsScreen extends ConsumerWidget {
                   data: (alerts) {
                     if (alerts.isEmpty) {
                       return ListView(
+                        padding: AppTheme.pagePadding(context),
                         children: const [
                           AppEmptyState(
                             icon: Icons.notifications_none_rounded,
@@ -83,7 +89,7 @@ class AlertsScreen extends ConsumerWidget {
                     }
 
                     return ListView.separated(
-                      padding: const EdgeInsets.all(AppSpace.xl),
+                      padding: AppTheme.pagePadding(context, top: 0),
                       itemCount: alerts.length,
                       separatorBuilder: (_, _) =>
                           const SizedBox(height: AppSpace.md),
@@ -130,6 +136,7 @@ class AlertsScreen extends ConsumerWidget {
                                           ),
                                         ),
                                       ),
+                                      const SizedBox(width: AppSpace.sm),
                                       StatusChip(
                                         label: alert.read ? 'Read' : 'New',
                                         tone: alert.read
