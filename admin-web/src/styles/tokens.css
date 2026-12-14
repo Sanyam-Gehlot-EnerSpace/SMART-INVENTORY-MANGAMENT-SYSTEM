@@ -77,10 +77,32 @@
   --shadow-card-val: 0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 8px 24px -12px rgba(30, 40, 80, 0.12);
   --shadow-float-val: 0 12px 32px -8px rgba(30, 40, 80, 0.25);
 
-  /* Motion (DESIGN.md §4.6) */
-  --dur-fast: 120ms;
-  --dur-base: 240ms;
+  /* Motion (150-250ms interactive transitions, soft ease) */
+  --dur-fast: 160ms;
+  --dur-base: 220ms;
   --dur-slow: 600ms;
+}
+
+@keyframes modalEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sheetEnter {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 .dark {

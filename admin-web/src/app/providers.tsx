@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import { ToastProvider } from '../components/ui';
 import { AuthProvider } from '../features/auth';
 import { ThemeProvider } from './theme';
 
@@ -22,7 +23,9 @@ export function AppProviders({
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <AuthProvider skipInitialRefresh={skipInitialRefresh}>{children}</AuthProvider>
+        <ToastProvider>
+          <AuthProvider skipInitialRefresh={skipInitialRefresh}>{children}</AuthProvider>
+        </ToastProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );
