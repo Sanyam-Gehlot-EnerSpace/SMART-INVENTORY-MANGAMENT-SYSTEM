@@ -12,6 +12,7 @@ import {
 import { useAuth } from '../auth';
 import { useBins, type Brand, type Category, type Location, type Unit } from '../warehouses';
 import {
+  uploadItemImage,
   useCreateItem,
   usePostOpeningStock,
   useSetReorderRules,
@@ -67,6 +68,8 @@ export function ItemFormSheet({
   );
   const [costPrice, setCostPrice] = useState(item?.costPrice ?? '');
   const [sellingPrice, setSellingPrice] = useState(item?.sellingPrice ?? '');
+  const [imageUrl, setImageUrl] = useState(item?.imageUrl ?? '');
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   // Reorder rules (admin only per OpenAPI)
   const [rules, setRules] = useState<ReorderRule[]>([]);
@@ -131,6 +134,7 @@ export function ItemFormSheet({
             categoryId,
             brandId: brandId || undefined,
             unitId,
+            imageUrl: imageUrl.trim() || undefined,
             costPrice: canViewCost && costPrice.trim() ? costPrice.trim() : undefined,
             sellingPrice: sellingPrice.trim() ? sellingPrice.trim() : undefined,
           },
@@ -144,6 +148,7 @@ export function ItemFormSheet({
           categoryId,
           brandId: brandId || undefined,
           unitId,
+          imageUrl: imageUrl.trim() || undefined,
           costPrice: canViewCost && costPrice.trim() ? costPrice.trim() : undefined,
           sellingPrice: sellingPrice.trim() ? sellingPrice.trim() : undefined,
         });
@@ -317,6 +322,41 @@ export function ItemFormSheet({
             </FormField>
           )}
         </div>
+
+        <FormField label="Product Image (jpg/png, max 5 MB)">
+          {({ id }) => (
+            <div className="flex flex-wrap items-center gap-3">
+              <input
+                id={id}
+                type="file"
+                accept="image/jpeg,image/png"
+                disabled={uploadingImage}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  setFormError(null);
+                  setUploadingImage(true);
+                  void uploadItemImage(file)
+                    .then((url) => setImageUrl(url))
+                    .catch((err) =>
+                      setFormError(
+                        isApiError(err) ? err.message : 'Unable to upload image.',
+                      ),
+                    )
+                    .finally(() => setUploadingImage(false));
+                }}
+                className="text-xs text-[var(--text-secondary)] file:mr-3 file:rounded-[var(--radius-pill)] file:border-0 file:bg-[var(--bg-muted)] file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[var(--text-primary)]"
+              />
+              {imageUrl && (
+                <img
+                  src={imageUrl}
+                  alt="Item preview"
+                  className="h-10 w-10 rounded-[var(--radius-bar)] object-cover border border-[var(--border-hairline)]"
+                />
+              )}
+            </div>
+          )}
+        </FormField>
 
         {/* Reorder Rules (Admin only) */}
         {isAdmin && (
