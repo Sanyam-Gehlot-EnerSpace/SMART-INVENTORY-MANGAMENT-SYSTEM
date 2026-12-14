@@ -18,6 +18,7 @@ class TransfersScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final transfersAsync = ref.watch(transfersListProvider);
+    final direction = ref.watch(transferDirectionProvider);
     final user = ref.watch(authControllerProvider).user;
     final canCreate = user?.role == Role.admin ||
         (user?.permissions.createTransfers ?? false);
@@ -54,7 +55,43 @@ class TransfersScreen extends ConsumerWidget {
                   ],
                 ],
               ),
-              const SizedBox(height: AppSpace.xl),
+              const SizedBox(height: AppSpace.md),
+              Wrap(
+                spacing: AppSpace.sm,
+                children: [
+                  ChoiceChip(
+                    label: const Text('All'),
+                    selected: direction == null,
+                    onSelected: (_) {
+                      AppTheme.hapticTap();
+                      ref
+                          .read(transferDirectionProvider.notifier)
+                          .setDirection(null);
+                    },
+                  ),
+                  ChoiceChip(
+                    label: const Text('Incoming'),
+                    selected: direction == 'in',
+                    onSelected: (_) {
+                      AppTheme.hapticTap();
+                      ref
+                          .read(transferDirectionProvider.notifier)
+                          .setDirection('in');
+                    },
+                  ),
+                  ChoiceChip(
+                    label: const Text('Outgoing'),
+                    selected: direction == 'out',
+                    onSelected: (_) {
+                      AppTheme.hapticTap();
+                      ref
+                          .read(transferDirectionProvider.notifier)
+                          .setDirection('out');
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpace.lg),
               transfersAsync.when(
                 loading: () => const AppSkeleton(count: 3, height: 84),
                 error: (err, _) => AppErrorState(

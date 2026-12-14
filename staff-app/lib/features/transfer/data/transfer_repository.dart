@@ -170,9 +170,24 @@ final destinationLocationsProvider = FutureProvider<List<Location>>((ref) {
   return ref.read(transferRepositoryProvider).listDestinationLocations();
 });
 
+class TransferDirectionNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void setDirection(String? direction) => state = direction;
+}
+
+final transferDirectionProvider =
+    NotifierProvider<TransferDirectionNotifier, String?>(
+  TransferDirectionNotifier.new,
+);
+
 final transfersListProvider = FutureProvider<List<Transfer>>((ref) {
   final locId = ref.watch(
     authControllerProvider.select((s) => s.selectedLocation?.id),
   );
-  return ref.read(transferRepositoryProvider).listTransfers(locationId: locId);
+  final direction = ref.watch(transferDirectionProvider);
+  return ref
+      .read(transferRepositoryProvider)
+      .listTransfers(locationId: locId, direction: direction);
 });

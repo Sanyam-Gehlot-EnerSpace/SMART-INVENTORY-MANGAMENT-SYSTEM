@@ -263,6 +263,11 @@ class _TransferSendScreenState extends ConsumerState<TransferSendScreen> {
                         min: 1,
                         onChanged: (v) => setState(() => line.qty = v),
                       ),
+                      IconButton(
+                        tooltip: 'Remove item',
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => setState(() => _lines.remove(line)),
+                      ),
                     ],
                   ),
                 ),

@@ -48,7 +48,18 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
 
     return AppBackdrop(
       child: Scaffold(
-        appBar: AppBar(title: const Text('Change Password')),
+        appBar: AppBar(
+          title: const Text('Change Password'),
+          actions: [
+            IconButton(
+              onPressed: authState.isLoading
+                  ? null
+                  : () => ref.read(authControllerProvider.notifier).logout(),
+              icon: const Icon(Icons.logout_rounded),
+              tooltip: 'Sign Out',
+            ),
+          ],
+        ),
         body: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(AppSpace.xl),

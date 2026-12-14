@@ -28,6 +28,7 @@ import 'package:staff_app/features/transfer/domain/transfer.dart';
 import 'package:staff_app/features/transfer/presentation/bin_move_screen.dart';
 import 'package:staff_app/features/transfer/presentation/transfer_receive_screen.dart';
 import 'package:staff_app/features/transfer/presentation/transfer_send_screen.dart';
+import 'package:staff_app/features/transfer/presentation/transfers_screen.dart';
 import 'package:staff_app/shared/widgets/widgets.dart';
 
 class _MockAuthRepository extends Mock implements AuthRepository {}
@@ -494,5 +495,67 @@ void main() {
       ),
     ).called(1);
     undo.dispose();
+  });
+
+  testWidgets('TransfersScreen filters by direction (All, Incoming, Outgoing)',
+      (tester) async {
+    final mockTransfer = _MockTransferRepository();
+    when(
+      () => mockTransfer.listTransfers(
+        locationId: 'loc-1',
+        direction: any(named: 'direction'),
+      ),
+    ).thenAnswer((inv) async {
+      final dir = inv.namedArguments[#direction] as String?;
+      return [
+        Transfer(
+          id: 'trf-${dir ?? 'all'}',
+          number: dir == 'in'
+              ? 'TRF-IN-001'
+              : dir == 'out'
+                  ? 'TRF-OUT-001'
+                  : 'TRF-ALL-001',
+          fromLocationId: 'loc-1',
+          toLocationId: 'loc-2',
+          status: TransferStatus.inTransit,
+          lines: const [],
+          createdByName: 'Sanyam Gehlot',
+          createdAt: DateTime(2026, 12, 14),
+        ),
+      ];
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_MockAuthRepository()),
+          tokenStorageProvider.overrideWithValue(_MockTokenStorage()),
+          authControllerProvider.overrideWith(_TestAuthController.new),
+          transferRepositoryProvider.overrideWithValue(mockTransfer),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const TransfersScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('TRF-ALL-001'), findsOneWidget);
+
+    await tester.tap(find.text('Incoming'));
+    await tester.pumpAndSettle();
+    expect(find.text('TRF-IN-001'), findsOneWidget);
+
+    await tester.tap(find.text('Outgoing'));
+    await tester.pumpAndSettle();
+    expect(find.text('TRF-OUT-001'), findsOneWidget);
+
+    verify(
+      () => mockTransfer.listTransfers(locationId: 'loc-1', direction: 'in'),
+    ).called(1);
+    verify(
+      () => mockTransfer.listTransfers(locationId: 'loc-1', direction: 'out'),
+    ).called(1);
   });
 }

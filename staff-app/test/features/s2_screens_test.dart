@@ -25,6 +25,7 @@ import 'package:staff_app/features/requests/domain/inventory_request.dart';
 import 'package:staff_app/features/scan/data/camera_permission_service.dart';
 import 'package:staff_app/features/scan/presentation/scan_screen.dart';
 import 'package:staff_app/features/tasks/domain/task_item.dart';
+import 'package:staff_app/features/tasks/presentation/tasks_screen.dart';
 import 'package:staff_app/shared/widgets/app_backdrop.dart';
 
 class _MockAuthRepository extends Mock implements AuthRepository {}
@@ -294,5 +295,102 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.text('Cordless Drill 18V'), findsOneWidget);
+  });
+
+  testWidgets('ScanScreen permanentlyDenied shows Open Settings CTA',
+      (tester) async {
+    final mockItems = _MockItemsRepository();
+    final mockPerms = _MockPermissionService();
+    when(() => mockPerms.checkStatus())
+        .thenAnswer((_) async => CameraPermissionState.permanentlyDenied);
+    when(() => mockPerms.openSettings()).thenAnswer((_) async => true);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          itemsRepositoryProvider.overrideWithValue(mockItems),
+          cameraPermissionServiceProvider.overrideWithValue(mockPerms),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const AppBackdrop(child: ScanScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Camera permission is disabled'), findsOneWidget);
+    expect(find.text('Open Settings'), findsOneWidget);
+    await tester.tap(find.text('Open Settings'));
+    await tester.pumpAndSettle();
+    verify(() => mockPerms.openSettings()).called(1);
+  });
+
+  testWidgets('TasksScreen renders tasks and filters by Transfers and Requests',
+      (tester) async {
+    final mockHome = _MockHomeRepository();
+    final mockAuth = _MockAuthRepository();
+    final mockStorage = _MockTokenStorage();
+    when(() => mockStorage.getAccessToken()).thenAnswer((_) async => 'tok');
+    when(() => mockStorage.getSelectedLocationId())
+        .thenAnswer((_) async => _testLocation.id);
+    when(() => mockAuth.getMe()).thenAnswer((_) async => _testUser);
+    when(() => mockAuth.getLocations()).thenAnswer((_) async => [_testLocation]);
+    when(() => mockHome.loadHome()).thenAnswer(
+      (_) async => HomeData(
+        tasks: [
+          TaskItem(
+            id: 't1',
+            type: TaskType.receiveTransfer,
+            refId: 'r1',
+            title: 'Receive TRF-2026-0001',
+            locationId: _testLocation.id,
+            itemCount: 3,
+            priority: TaskPriority.high,
+            createdAt: DateTime(2026, 12, 14),
+          ),
+          TaskItem(
+            id: 't2',
+            type: TaskType.fixRequest,
+            refId: 'req-sb',
+            title: 'Resubmit DAMAGE request',
+            locationId: _testLocation.id,
+            itemCount: 1,
+            priority: TaskPriority.normal,
+            createdAt: DateTime(2026, 12, 14),
+          ),
+        ],
+        alerts: const [],
+        requests: const [],
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(mockAuth),
+          tokenStorageProvider.overrideWithValue(mockStorage),
+          homeRepositoryProvider.overrideWithValue(mockHome),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const AppBackdrop(child: TasksScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Receive TRF-2026-0001'), findsOneWidget);
+    expect(find.text('Resubmit DAMAGE request'), findsOneWidget);
+
+    await tester.tap(find.text('Transfers'));
+    await tester.pumpAndSettle();
+    expect(find.text('Receive TRF-2026-0001'), findsOneWidget);
+    expect(find.text('Resubmit DAMAGE request'), findsNothing);
+
+    await tester.tap(find.text('Requests'));
+    await tester.pumpAndSettle();
+    expect(find.text('Receive TRF-2026-0001'), findsNothing);
+    expect(find.text('Resubmit DAMAGE request'), findsOneWidget);
   });
 }
