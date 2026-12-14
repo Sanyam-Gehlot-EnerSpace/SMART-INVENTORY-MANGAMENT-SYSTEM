@@ -2,10 +2,12 @@ import type { RequestStatus, RequestType } from '@prisma/client';
 import { Router, type Request } from 'express';
 import { parsePagination } from '../../lib/paginate.js';
 import { sendData, sendList } from '../../lib/respond.js';
+import { assertOptionalString } from '../../lib/validators.js';
 import { authenticate } from '../../middleware/auth.js';
 import { executeIdempotent, idempotency } from '../../middleware/idempotency.js';
 import { requireLocationScope } from '../../middleware/location-scope.js';
 import { requireAdmin } from '../../middleware/permission.js';
+import { uuidParamHandler } from '../../middleware/validate-params.js';
 import * as requestsService from './service.js';
 
 function actorFromReq(req: Request) {
@@ -19,11 +21,12 @@ function actorFromReq(req: Request) {
 
 export const router = Router();
 router.use(authenticate);
+router.param('id', uuidParamHandler('id'));
 
 router.get('/', async (req, res, next) => {
   try {
     const pagination = parsePagination(req.query as Record<string, unknown>);
-    const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+    const q = assertOptionalString(req.query.q, 'q', { maxLength: 100 });
     const status =
       typeof req.query.status === 'string' ? (req.query.status as RequestStatus) : undefined;
     const type =

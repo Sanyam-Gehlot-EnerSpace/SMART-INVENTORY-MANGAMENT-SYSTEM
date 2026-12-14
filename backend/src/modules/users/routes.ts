@@ -2,19 +2,22 @@ import type { Role, UserStatus } from '@prisma/client';
 import { Router } from 'express';
 import { parsePagination } from '../../lib/paginate.js';
 import { sendData, sendList } from '../../lib/respond.js';
+import { assertOptionalString } from '../../lib/validators.js';
 import type { UserPermissions } from '../../lib/types.js';
 import { authenticate } from '../../middleware/auth.js';
 import { requireAdmin } from '../../middleware/permission.js';
+import { uuidParamHandler } from '../../middleware/validate-params.js';
 import * as usersService from './service.js';
 
 export const router = Router();
 
 router.use(authenticate, requireAdmin);
+router.param('id', uuidParamHandler('id'));
 
 router.get('/', async (req, res, next) => {
   try {
     const pagination = parsePagination(req.query as Record<string, unknown>);
-    const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+    const q = assertOptionalString(req.query.q, 'q', { maxLength: 100 });
     const result = await usersService.listUsers({
       ...pagination,
       q,

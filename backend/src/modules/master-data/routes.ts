@@ -2,9 +2,11 @@ import type { LocationType } from '@prisma/client';
 import { Router, type Request } from 'express';
 import { parsePagination } from '../../lib/paginate.js';
 import { sendData, sendList } from '../../lib/respond.js';
+import { assertOptionalString } from '../../lib/validators.js';
 import { authenticate } from '../../middleware/auth.js';
 import { requireLocationScope } from '../../middleware/location-scope.js';
 import { requireAdmin } from '../../middleware/permission.js';
+import { uuidParamHandler } from '../../middleware/validate-params.js';
 import * as masterDataService from './service.js';
 
 function actorFromReq(req: Request) {
@@ -17,11 +19,13 @@ function actorFromReq(req: Request) {
 
 export const locationsRouter = Router();
 locationsRouter.use(authenticate);
+locationsRouter.param('id', uuidParamHandler('id'));
+locationsRouter.param('binId', uuidParamHandler('binId'));
 
 locationsRouter.get('/', async (req, res, next) => {
   try {
     const pagination = parsePagination(req.query as Record<string, unknown>);
-    const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+    const q = assertOptionalString(req.query.q, 'q', { maxLength: 100 });
     const purpose =
       req.locationPurpose ??
       (typeof req.query.purpose === 'string' ? req.query.purpose : undefined);
@@ -121,11 +125,12 @@ locationsRouter.patch('/:id/bins/:binId', requireAdmin, async (req, res, next) =
 
 export const categoriesRouter = Router();
 categoriesRouter.use(authenticate);
+categoriesRouter.param('id', uuidParamHandler('id'));
 
 categoriesRouter.get('/', async (req, res, next) => {
   try {
     const pagination = parsePagination(req.query as Record<string, unknown>);
-    const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+    const q = assertOptionalString(req.query.q, 'q', { maxLength: 100 });
     const result = await masterDataService.listCategories({ ...pagination, q });
     sendList(res, result.data, result.meta);
   } catch (err) {
@@ -159,11 +164,12 @@ categoriesRouter.patch('/:id', requireAdmin, async (req, res, next) => {
 
 export const brandsRouter = Router();
 brandsRouter.use(authenticate);
+brandsRouter.param('id', uuidParamHandler('id'));
 
 brandsRouter.get('/', async (req, res, next) => {
   try {
     const pagination = parsePagination(req.query as Record<string, unknown>);
-    const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+    const q = assertOptionalString(req.query.q, 'q', { maxLength: 100 });
     const result = await masterDataService.listBrands({ ...pagination, q });
     sendList(res, result.data, result.meta);
   } catch (err) {
@@ -197,11 +203,12 @@ brandsRouter.patch('/:id', requireAdmin, async (req, res, next) => {
 
 export const unitsRouter = Router();
 unitsRouter.use(authenticate);
+unitsRouter.param('id', uuidParamHandler('id'));
 
 unitsRouter.get('/', async (req, res, next) => {
   try {
     const pagination = parsePagination(req.query as Record<string, unknown>);
-    const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+    const q = assertOptionalString(req.query.q, 'q', { maxLength: 100 });
     const result = await masterDataService.listUnits({ ...pagination, q });
     sendList(res, result.data, result.meta);
   } catch (err) {

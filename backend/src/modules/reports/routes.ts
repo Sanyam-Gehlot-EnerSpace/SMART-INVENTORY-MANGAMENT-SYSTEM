@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { assertDateRange, assertUuid } from '../../lib/validators.js';
 import { authenticate } from '../../middleware/auth.js';
 import { requireLocationScope } from '../../middleware/location-scope.js';
 import { requirePermission } from '../../middleware/permission.js';
@@ -14,7 +15,9 @@ router.use(
 router.get('/stock.csv', async (req, res, next) => {
   try {
     const locationId =
-      typeof req.query.locationId === 'string' ? req.query.locationId : undefined;
+      typeof req.query.locationId === 'string' && req.query.locationId.length > 0
+        ? assertUuid(req.query.locationId, 'locationId')
+        : undefined;
     const csv = await reportsService.exportStockCsv({ locationId }, req.user!);
     res
       .status(200)
@@ -29,9 +32,12 @@ router.get('/stock.csv', async (req, res, next) => {
 router.get('/movements.csv', async (req, res, next) => {
   try {
     const locationId =
-      typeof req.query.locationId === 'string' ? req.query.locationId : undefined;
+      typeof req.query.locationId === 'string' && req.query.locationId.length > 0
+        ? assertUuid(req.query.locationId, 'locationId')
+        : undefined;
     const from = typeof req.query.from === 'string' ? req.query.from : undefined;
     const to = typeof req.query.to === 'string' ? req.query.to : undefined;
+    assertDateRange(from, to);
     const csv = await reportsService.exportMovementsCsv(
       { locationId, from, to },
       req.user!,
@@ -49,7 +55,9 @@ router.get('/movements.csv', async (req, res, next) => {
 router.get('/low-stock.csv', async (req, res, next) => {
   try {
     const locationId =
-      typeof req.query.locationId === 'string' ? req.query.locationId : undefined;
+      typeof req.query.locationId === 'string' && req.query.locationId.length > 0
+        ? assertUuid(req.query.locationId, 'locationId')
+        : undefined;
     const csv = await reportsService.exportLowStockCsv({ locationId }, req.user!);
     res
       .status(200)
