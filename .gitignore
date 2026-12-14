@@ -10,4 +10,5 @@ env.json
 *.freezed.dart
 .DS_Store
 Thumbs.db
-uploads/
+/uploads/
+/backend/uploads/

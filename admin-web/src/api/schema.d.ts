@@ -47,7 +47,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Refresh access token */
+        /**
+         * Refresh access token
+         * @description Web sends no body (httpOnly cookie). Mobile sends {refreshToken}. Works even when mustChangePassword is true.
+         */
         post: operations["refreshToken"];
         delete?: never;
         options?: never;
@@ -64,7 +67,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revoke refresh token and log out */
+        /**
+         * Revoke refresh token and log out
+         * @description Web sends no body (httpOnly cookie). Mobile sends {refreshToken}. Works even when mustChangePassword is true.
+         */
         post: operations["logout"];
         delete?: never;
         options?: never;
@@ -98,7 +104,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change current user password */
+        /**
+         * Change current user password
+         * @description When mustChangePassword is true, only /auth/me, /auth/change-password, /auth/refresh, and /auth/logout are permitted.
+         */
         post: operations["changePassword"];
         delete?: never;
         options?: never;
@@ -183,7 +192,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List locations */
+        /**
+         * List locations
+         * @description Returns assigned locations for staff, or all active locations when purpose=destination is passed.
+         */
         get: operations["listLocations"];
         put?: never;
         /** Create location (admin only) */
@@ -566,7 +578,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Upload photo (jpg/png, max 5 MB) */
+        /**
+         * Upload photo (jpg/png, max 5 MB)
+         * @description Returns an absolute URL built from PUBLIC_URL with a random filename; image GETs require no auth token.
+         */
         post: operations["uploadFile"];
         delete?: never;
         options?: never;
@@ -601,7 +616,10 @@ export interface paths {
         };
         /** Get request by ID */
         get: operations["getRequest"];
-        /** Resubmit a SENT_BACK request (staff owner only) */
+        /**
+         * Resubmit a SENT_BACK request (staff owner only)
+         * @description Resubmits as PENDING; for DAMAGE/EXPIRED, replaces the held damaged quantity.
+         */
         put: operations["resubmitRequest"];
         post?: never;
         delete?: never;
@@ -619,7 +637,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cancel own request (staff owner only) */
+        /**
+         * Cancel own request (staff owner only)
+         * @description Cancels a request; for DAMAGE/EXPIRED, releases held damaged quantity back to available.
+         */
         post: operations["cancelRequest"];
         delete?: never;
         options?: never;
@@ -636,7 +657,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Decide on a request (admin only, no self-approval) */
+        /**
+         * Decide on a request (admin only, no self-approval)
+         * @description For NEW_ITEM, admin creates the item via POST /items first, then approves the request.
+         */
         post: operations["decideRequest"];
         delete?: never;
         options?: never;
@@ -654,7 +678,10 @@ export interface paths {
         /** List transfers */
         get: operations["listTransfers"];
         put?: never;
-        /** Create transfer (admin or createTransfers permission) */
+        /**
+         * Create transfer (admin or createTransfers permission)
+         * @description Sender must be assigned to source location; receiver to destination. PENDING_APPROVAL transfers reserve source stock.
+         */
         post: operations["createTransfer"];
         delete?: never;
         options?: never;
@@ -688,7 +715,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve or reject a PENDING_APPROVAL transfer (admin only) */
+        /**
+         * Approve or reject a PENDING_APPROVAL transfer (admin only)
+         * @description Approve moves reserved source stock to in-transit; reject releases reserved stock.
+         */
         post: operations["decideTransfer"];
         delete?: never;
         options?: never;
@@ -722,7 +752,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Resolve a MISMATCH transfer (admin only) */
+        /**
+         * Resolve a MISMATCH transfer (admin only)
+         * @description ACCEPT closes as RECEIVED and records difference as loss/gain; ADJUST_SOURCE returns difference to source and closes as RECEIVED.
+         */
         post: operations["resolveTransfer"];
         delete?: never;
         options?: never;
@@ -1268,7 +1301,10 @@ export interface components {
             itemId?: string;
             /** Format: uuid */
             binId?: string;
-            /** @example -2 */
+            /**
+             * @description Positive quantity to remove for DAMAGE/EXPIRED/WRITE_OFF; signed difference for ADJUSTMENT; omitted for NEW_ITEM.
+             * @example 2
+             */
             qtyDelta?: number;
             /** @example BROKEN_IN_HANDLING */
             reasonCode?: string;
@@ -1302,7 +1338,10 @@ export interface components {
             locationId: string;
             /** Format: uuid */
             binId?: string;
-            /** @example -2 */
+            /**
+             * @description Positive quantity to remove for DAMAGE/EXPIRED/WRITE_OFF; signed difference for ADJUSTMENT; omitted for NEW_ITEM.
+             * @example 2
+             */
             qtyDelta?: number;
             /**
              * @description Admin only
@@ -1479,6 +1518,7 @@ export interface components {
             };
             /** @example 4 */
             pendingApprovals: number;
+            /** @description Covers the last 7 days including today, grouped by company timezone else UTC. */
             movementsByDay: {
                 /**
                  * Format: date
@@ -1669,6 +1709,7 @@ export interface components {
         LimitParam: number;
         QueryParam: string;
         XClientHeader: "web" | "mobile";
+        /** @description Reusing a key with the same body returns the original response; reusing it with a different body returns 409 INVALID_STATE. */
         IdempotencyKeyHeader: string;
     };
     requestBodies: never;
@@ -2057,6 +2098,8 @@ export interface operations {
                 page?: components["parameters"]["PageParam"];
                 limit?: components["parameters"]["LimitParam"];
                 q?: components["parameters"]["QueryParam"];
+                /** @description Pass purpose=destination to list all active locations for transfer destination selection. */
+                purpose?: "destination";
             };
             header?: never;
             path?: never;
@@ -2753,6 +2796,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Reusing a key with the same body returns the original response; reusing it with a different body returns 409 INVALID_STATE. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
             };
             path?: never;
@@ -2787,6 +2831,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Reusing a key with the same body returns the original response; reusing it with a different body returns 409 INVALID_STATE. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
             };
             path?: never;
@@ -2822,6 +2867,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Reusing a key with the same body returns the original response; reusing it with a different body returns 409 INVALID_STATE. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
             };
             path?: never;
@@ -2865,6 +2911,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Reusing a key with the same body returns the original response; reusing it with a different body returns 409 INVALID_STATE. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
             };
             path?: never;
@@ -2908,6 +2955,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Reusing a key with the same body returns the original response; reusing it with a different body returns 409 INVALID_STATE. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
             };
             path?: never;
@@ -2949,6 +2997,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Reusing a key with the same body returns the original response; reusing it with a different body returns 409 INVALID_STATE. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
             };
             path: {
@@ -3005,7 +3054,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
-                            /** @example /uploads/550e8400-e29b-41d4-a716-446655440000.jpg */
+                            /** @example https://api.smartinventory.local/uploads/550e8400-e29b-41d4-a716-446655440000.jpg */
                             url: string;
                         };
                     };
@@ -3047,6 +3096,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Reusing a key with the same body returns the original response; reusing it with a different body returns 409 INVALID_STATE. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
             };
             path?: never;
@@ -3134,6 +3184,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Reusing a key with the same body returns the original response; reusing it with a different body returns 409 INVALID_STATE. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
             };
             path: {
@@ -3163,6 +3214,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Reusing a key with the same body returns the original response; reusing it with a different body returns 409 INVALID_STATE. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
             };
             path: {
@@ -3237,6 +3289,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Reusing a key with the same body returns the original response; reusing it with a different body returns 409 INVALID_STATE. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
             };
             path?: never;
@@ -3304,6 +3357,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Reusing a key with the same body returns the original response; reusing it with a different body returns 409 INVALID_STATE. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
             };
             path: {
@@ -3345,6 +3399,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Reusing a key with the same body returns the original response; reusing it with a different body returns 409 INVALID_STATE. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
             };
             path: {
@@ -3385,6 +3440,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Reusing a key with the same body returns the original response; reusing it with a different body returns 409 INVALID_STATE. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
             };
             path: {
