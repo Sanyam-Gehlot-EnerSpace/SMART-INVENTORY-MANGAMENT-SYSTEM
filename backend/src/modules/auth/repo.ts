@@ -1,2 +1,139 @@
-// Module repository placeholder.
-export {};
+import { prisma } from '../../lib/db.js';
+
+export async function findUserByIdentifier(identifier: string) {
+  const trimmed = identifier.trim();
+  const normalizedEmail = trimmed.toLowerCase();
+
+  return prisma.user.findFirst({
+    where: {
+      OR: [{ email: normalizedEmail }, { phone: trimmed }],
+    },
+    include: {
+      userLocations: {
+        select: { locationId: true },
+      },
+    },
+  });
+}
+
+export async function findUserById(id: string) {
+  return prisma.user.findUnique({
+    where: { id },
+    include: {
+      userLocations: {
+        select: { locationId: true },
+      },
+    },
+  });
+}
+
+export async function recordFailedLogin(
+  userId: string,
+  failedLogins: number,
+  shouldLock: boolean,
+): Promise<void> {
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      failedLogins,
+      ...(shouldLock ? { status: 'LOCKED' } : {}),
+    },
+  });
+}
+
+export async function recordSuccessfulLogin(params: {
+  userId: string;
+  tokenHash: string;
+  device: string | null;
+  expiresAt: Date;
+  resetFailedLogins: boolean;
+}): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    if (params.resetFailedLogins) {
+      await tx.user.update({
+        where: { id: params.userId },
+        data: { failedLogins: 0 },
+      });
+    }
+    await tx.refreshToken.create({
+      data: {
+        userId: params.userId,
+        tokenHash: params.tokenHash,
+        device: params.device,
+        expiresAt: params.expiresAt,
+      },
+    });
+  });
+}
+
+export async function findRefreshTokenByHash(tokenHash: string) {
+  return prisma.refreshToken.findUnique({
+    where: { tokenHash },
+    include: {
+      user: {
+        include: {
+          userLocations: {
+            select: { locationId: true },
+          },
+        },
+      },
+    },
+  });
+}
+
+export async function rotateRefreshToken(params: {
+  oldTokenId: string;
+  userId: string;
+  newTokenHash: string;
+  device: string | null;
+  expiresAt: Date;
+}): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await tx.refreshToken.update({
+      where: { id: params.oldTokenId },
+      data: { revokedAt: new Date() },
+    });
+    await tx.refreshToken.create({
+      data: {
+        userId: params.userId,
+        tokenHash: params.newTokenHash,
+        device: params.device,
+        expiresAt: params.expiresAt,
+      },
+    });
+  });
+}
+
+export async function revokeRefreshTokenByHash(
+  tokenHash: string,
+  userId: string,
+): Promise<void> {
+  await prisma.refreshToken.updateMany({
+    where: {
+      tokenHash,
+      userId,
+      revokedAt: null,
+    },
+    data: { revokedAt: new Date() },
+  });
+}
+
+export async function revokeAllRefreshTokensForUser(userId: string): Promise<void> {
+  await prisma.refreshToken.updateMany({
+    where: {
+      userId,
+      revokedAt: null,
+    },
+    data: { revokedAt: new Date() },
+  });
+}
+
+export async function updatePassword(userId: string, passwordHash: string): Promise<void> {
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      passwordHash,
+      mustChangePassword: false,
+    },
+  });
+}
