@@ -76,7 +76,14 @@ class AuthController extends Notifier<AuthState> {
           locations: locations,
         );
       }
-    } on ApiException {
+    } on ApiException catch (e) {
+      if (e.isNoResponse) {
+        state = AuthState(
+          status: AuthStatus.unauthenticated,
+          errorMessage: e.friendlyMessage,
+        );
+        return;
+      }
       await _storage.clearAll();
       state = const AuthState(status: AuthStatus.unauthenticated);
     }

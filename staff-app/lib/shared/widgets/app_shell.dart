@@ -41,6 +41,7 @@ class AppShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final bool offline = isOffline ?? (ref.watch(isOfflineProvider) == true);
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return AppBackdrop(
       child: Scaffold(
         extendBody: true,
@@ -50,11 +51,13 @@ class AppShell extends ConsumerWidget {
             Expanded(child: navigationShell),
           ],
         ),
-        bottomNavigationBar: FloatingPillNavBar(
-          tabs: _tabs,
-          currentIndex: navigationShell.currentIndex,
-          onSelect: _onTap,
-        ),
+        bottomNavigationBar: keyboardOpen
+            ? null
+            : FloatingPillNavBar(
+                tabs: _tabs,
+                currentIndex: navigationShell.currentIndex,
+                onSelect: _onTap,
+              ),
       ),
     );
   }
@@ -93,7 +96,7 @@ class FloatingPillNavBar extends StatelessWidget {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(AppRadius.pill),
               child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpace.sm,

@@ -135,4 +135,39 @@ void main() {
     expect(state.status, AuthStatus.unauthenticated);
     expect(state.errorMessage, 'Incorrect email/phone or password.');
   });
+
+  test('checkSession preserves tokens on NETWORK_ERROR and clears only on auth failure',
+      () async {
+    when(() => mockStorage.getAccessToken()).thenAnswer((_) async => 'tok-1');
+    when(() => mockStorage.clearAll()).thenAnswer((_) async {});
+    when(() => mockRepo.getMe()).thenThrow(
+      const ApiException(
+        code: 'NETWORK_ERROR',
+        message: 'Connection refused',
+      ),
+    );
+
+    final controller = container.read(authControllerProvider.notifier);
+    await controller.checkSession();
+
+    verifyNever(() => mockStorage.clearAll());
+    expect(
+      container.read(authControllerProvider).status,
+      AuthStatus.unauthenticated,
+    );
+    expect(
+      container.read(authControllerProvider).errorMessage,
+      contains('Cannot reach the server'),
+    );
+
+    when(() => mockRepo.getMe()).thenThrow(
+      const ApiException(
+        code: 'UNAUTHENTICATED',
+        message: 'Expired',
+        statusCode: 401,
+      ),
+    );
+    await controller.checkSession();
+    verify(() => mockStorage.clearAll()).called(1);
+  });
 }

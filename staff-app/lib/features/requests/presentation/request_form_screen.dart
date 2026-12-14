@@ -68,6 +68,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
   num _photoRequiredAboveQty = 0;
 
   bool _loadingMeta = true;
+  String? _metaErrorMessage;
   bool _uploadingPhoto = false;
   bool _submitting = false;
   String? _errorMessage;
@@ -147,6 +148,12 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
   }
 
   Future<void> _loadInitialData() async {
+    if (mounted) {
+      setState(() {
+        _loadingMeta = true;
+        _metaErrorMessage = null;
+      });
+    }
     try {
       final itemsRepo = ref.read(itemsRepositoryProvider);
       final reqRepo = ref.read(requestsRepositoryProvider);
@@ -203,8 +210,20 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
           _loadingMeta = false;
         });
       }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _loadingMeta = false;
+          _metaErrorMessage = e.friendlyMessage;
+        });
+      }
     } catch (_) {
-      if (mounted) setState(() => _loadingMeta = false);
+      if (mounted) {
+        setState(() {
+          _loadingMeta = false;
+          _metaErrorMessage = 'Unable to load request form details.';
+        });
+      }
     }
   }
 
@@ -434,7 +453,12 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                 padding: EdgeInsets.all(AppSpace.xl),
                 child: AppSkeleton(count: 3, height: 80),
               )
-            : ListView(
+            : _metaErrorMessage != null
+                ? AppErrorState(
+                    message: _metaErrorMessage!,
+                    onRetry: _loadInitialData,
+                  )
+                : ListView(
                 padding: const EdgeInsets.all(AppSpace.xl),
                 children: [
                   OfflineBanner(isOffline: isOffline),

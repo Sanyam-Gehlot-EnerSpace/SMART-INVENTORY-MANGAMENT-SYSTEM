@@ -742,4 +742,61 @@ void main() {
     expect(prefs.themeMode, ThemeMode.dark);
     expect(prefs.gloveMode, isTrue);
   });
+
+  testWidgets(
+      'RequestFormScreen shows retryable error when metadata loading fails',
+      (tester) async {
+    final mockItems = _MockItemsRepository();
+    final mockReq = _MockRequestsRepository();
+    var calls = 0;
+
+    when(() => mockItems.getSettings()).thenAnswer((_) async {
+      calls++;
+      if (calls == 1) {
+        throw const ApiException(
+          code: 'NETWORK_ERROR',
+          message: 'Server unreachable',
+        );
+      }
+      return const AppSettings(
+        transferApprovalQty: 20,
+        adjustmentApprovalQty: 5,
+        photoRequiredAboveQty: 5,
+        reasonCodes: [],
+      );
+    });
+    when(() => mockItems.listCategories()).thenAnswer(
+      (_) async => const [Category(id: 'cat-1', name: 'Power Tools')],
+    );
+    when(() => mockReq.listUnits()).thenAnswer(
+      (_) async => const [UnitModel(id: 'unit-1', name: 'Piece', symbol: 'pcs')],
+    );
+
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_MockAuthRepository()),
+          tokenStorageProvider.overrideWithValue(_MockTokenStorage()),
+          authControllerProvider.overrideWith(_TestAuthController.new),
+          itemsRepositoryProvider.overrideWithValue(mockItems),
+          requestsRepositoryProvider.overrideWithValue(mockReq),
+          draftRepositoryProvider.overrideWithValue(DraftRepository(db)),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const RequestFormScreen(initialType: 'DAMAGE'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Cannot reach the server'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Submit Request'), findsOneWidget);
+  });
 }

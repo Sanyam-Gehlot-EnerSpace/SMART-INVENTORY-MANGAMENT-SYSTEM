@@ -95,11 +95,19 @@ class AlertsScreen extends ConsumerWidget {
                             borderRadius: BorderRadius.circular(AppRadius.card),
                             onTap: () async {
                               if (!alert.read) {
-                                await ref
-                                    .read(alertsRepositoryProvider)
-                                    .markRead(alert.id);
-                                ref.invalidate(alertsListProvider);
-                                ref.invalidate(homeControllerProvider);
+                                try {
+                                  await ref
+                                      .read(alertsRepositoryProvider)
+                                      .markRead(alert.id);
+                                  ref.invalidate(alertsListProvider);
+                                  ref.invalidate(homeControllerProvider);
+                                } on ApiException catch (e) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(e.friendlyMessage)),
+                                    );
+                                  }
+                                }
                               }
                             },
                             child: Padding(

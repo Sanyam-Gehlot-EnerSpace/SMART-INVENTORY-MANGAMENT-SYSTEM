@@ -183,6 +183,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     return Scaffold(
       appBar: AppBar(
@@ -210,24 +211,28 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
         ],
       ),
       body: Padding(
-        padding: const EdgeInsets.fromLTRB(
+        padding: EdgeInsets.fromLTRB(
           AppSpace.xl,
           AppSpace.sm,
           AppSpace.xl,
-          104,
+          keyboardOpen ? AppSpace.md : 104,
         ),
         child: Column(
           children: [
-            Expanded(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(AppRadius.card),
-                child: _buildCameraArea(tokens),
+            if (!keyboardOpen) ...[
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.card),
+                  child: _buildCameraArea(tokens),
+                ),
               ),
-            ),
-            const SizedBox(height: AppSpace.md),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 240),
-              child: SingleChildScrollView(
+              const SizedBox(height: AppSpace.md),
+            ],
+            Flexible(
+              child: ConstrainedBox(
+                constraints:
+                    BoxConstraints(maxHeight: keyboardOpen ? 360 : 240),
+                child: SingleChildScrollView(
                 child: GlassCard(
                   padding: const EdgeInsets.all(AppSpace.lg),
                   child: Column(
@@ -313,6 +318,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                     ],
                   ),
                 ),
+              ),
               ),
             ),
           ],

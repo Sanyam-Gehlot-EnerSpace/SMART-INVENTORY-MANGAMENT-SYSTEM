@@ -37,7 +37,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
           newPassword: _newController.text,
         );
     if (ok) {
-      await AppTheme.hapticSuccess();
+      AppTheme.hapticSuccess();
     }
   }
 

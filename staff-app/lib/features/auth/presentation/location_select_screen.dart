@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text.dart';
@@ -74,10 +75,16 @@ class LocationSelectScreen extends ConsumerWidget {
                       child: InkWell(
                         borderRadius: BorderRadius.circular(AppRadius.card),
                         onTap: () async {
-                          await AppTheme.hapticTap();
+                          AppTheme.hapticTap();
                           await ref
                               .read(authControllerProvider.notifier)
                               .selectLocation(loc);
+                          if (!context.mounted) return;
+                          if (Navigator.of(context).canPop()) {
+                            Navigator.of(context).pop();
+                          } else {
+                            context.go('/home');
+                          }
                         },
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(

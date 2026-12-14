@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:staff_app/core/models/location.dart';
 import 'package:staff_app/core/storage/token_storage.dart';
 import 'package:staff_app/core/theme/app_theme.dart';
 import 'package:staff_app/features/auth/data/auth_repository.dart';
@@ -52,6 +53,14 @@ class _FakeAuthController extends AuthController {
   @override
   Future<void> refreshLocations() async {
     refreshCalled = true;
+  }
+
+  @override
+  Future<void> selectLocation(Location location) async {
+    state = state.copyWith(
+      status: AuthStatus.authenticated,
+      selectedLocation: location,
+    );
   }
 }
 
@@ -121,5 +130,60 @@ void main() {
     await tester.tap(find.text('Refresh'));
     await tester.pumpAndSettle();
     expect(fakeAuth.refreshCalled, isTrue);
+  });
+
+  testWidgets('LocationSelectScreen pops back after selecting location when pushed',
+      (tester) async {
+    const loc = Location(
+      id: 'loc-1',
+      name: 'Main Warehouse',
+      code: 'WH-MAIN',
+      type: LocationType.warehouse,
+      active: true,
+      allowNegative: false,
+    );
+    final fakeAuth = _FakeAuthController(
+      AuthState(
+        status: AuthStatus.authenticated,
+        user: _baseUser.copyWith(mustChangePassword: false),
+        locations: const [loc],
+        selectedLocation: loc,
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_MockAuthRepository()),
+          tokenStorageProvider.overrideWithValue(_MockTokenStorage()),
+          authControllerProvider.overrideWith(() => fakeAuth),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const LocationSelectScreen(),
+                    ),
+                  ),
+                  child: const Text('Switch'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Switch'));
+    await tester.pumpAndSettle();
+    expect(find.text('Main Warehouse'), findsOneWidget);
+
+    await tester.tap(find.text('Main Warehouse'));
+    await tester.pumpAndSettle();
+    expect(find.text('Switch'), findsOneWidget);
   });
 }

@@ -118,7 +118,7 @@ class ProfileShellScreen extends ConsumerWidget {
                     icon: Icons.swap_horiz_rounded,
                     title: 'Switch Location',
                     minHeight: prefs.gloveMode ? 64 : AppTheme.minTouchTarget,
-                    onTap: () => context.go('/location-select'),
+                    onTap: () => context.push('/location-select'),
                   ),
                 ],
               ),
