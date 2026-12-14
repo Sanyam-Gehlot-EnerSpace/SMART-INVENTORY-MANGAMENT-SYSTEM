@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useIdempotencyKey } from '../../api/use-idempotency-key';
-import { isApiError } from '../../api/errors';
+import { extractFieldErrors, isApiError } from '../../api/errors';
 import {
   Button,
   cn,
@@ -46,6 +46,7 @@ export function StockOperationSheet({
   const [reasonCode, setReasonCode] = useState('');
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const payloadSignature = JSON.stringify({
     mode,
@@ -71,12 +72,14 @@ export function StockOperationSheet({
   const handleModeChange = (next: StockOperationMode) => {
     setMode(next);
     setFormError(null);
+    setFieldErrors({});
     resetKey();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    setFieldErrors({});
 
     if (!locationId || !itemId) {
       setFormError('Location and item are required.');
@@ -167,6 +170,7 @@ export function StockOperationSheet({
     } catch (err) {
       if (isApiError(err)) {
         markServerRejected();
+        setFieldErrors(extractFieldErrors(err));
         setFormError(err.message);
       } else {
         setFormError('Unable to post stock operation. You can safely retry.');
@@ -328,26 +332,35 @@ export function StockOperationSheet({
 
         {mode === 'adjust' ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <FormField label="Quantity Delta" hint="Use negative to reduce" required>
-              {({ id }) => (
+            <FormField
+              label="Quantity Delta"
+              hint="Use negative to reduce"
+              error={fieldErrors.qtyDelta}
+              required
+            >
+              {({ id, describedBy, hasError }) => (
                 <Input
                   id={id}
                   type="number"
                   step="0.001"
                   value={qtyDelta}
                   onChange={(e) => setQtyDelta(e.target.value)}
+                  hasError={hasError}
+                  aria-describedby={describedBy}
                   className="font-mono"
                 />
               )}
             </FormField>
 
-            <FormField label="Reason Code" required>
-              {({ id }) => (
+            <FormField label="Reason Code" error={fieldErrors.reasonCode} required>
+              {({ id, describedBy, hasError }) => (
                 <Input
                   id={id}
                   value={reasonCode}
                   onChange={(e) => setReasonCode(e.target.value)}
                   placeholder="CYCLE_COUNT_VARIANCE"
+                  hasError={hasError}
+                  aria-describedby={describedBy}
                   className="font-mono"
                 />
               )}
@@ -355,8 +368,12 @@ export function StockOperationSheet({
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <FormField label="Quantity" required>
-              {({ id }) => (
+            <FormField
+              label="Quantity"
+              error={fieldErrors['lines.0.qty'] ?? fieldErrors.qty}
+              required
+            >
+              {({ id, describedBy, hasError }) => (
                 <Input
                   id={id}
                   type="number"
@@ -364,6 +381,8 @@ export function StockOperationSheet({
                   min="0.001"
                   value={qty}
                   onChange={(e) => setQty(e.target.value)}
+                  hasError={hasError}
+                  aria-describedby={describedBy}
                   className="font-mono"
                 />
               )}
@@ -394,14 +413,17 @@ export function StockOperationSheet({
         {mode === 'out' && (
           <FormField
             label={purpose === 'OTHER' ? 'Reason Code' : 'Reason Code (optional)'}
+            error={fieldErrors.reasonCode}
             required={purpose === 'OTHER'}
           >
-            {({ id }) => (
+            {({ id, describedBy, hasError }) => (
               <Input
                 id={id}
                 value={reasonCode}
                 onChange={(e) => setReasonCode(e.target.value)}
                 placeholder="CUSTOMER_ORDER"
+                hasError={hasError}
+                aria-describedby={describedBy}
                 className="font-mono"
               />
             )}
@@ -409,13 +431,15 @@ export function StockOperationSheet({
         )}
 
         {mode !== 'bin-move' && (
-          <FormField label="Note (optional)">
-            {({ id }) => (
+          <FormField label="Note (optional)" error={fieldErrors.note}>
+            {({ id, describedBy, hasError }) => (
               <Input
                 id={id}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="Reference or batch details..."
+                hasError={hasError}
+                aria-describedby={describedBy}
               />
             )}
           </FormField>

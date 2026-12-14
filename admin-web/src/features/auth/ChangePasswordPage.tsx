@@ -3,7 +3,7 @@ import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import { KeyRound } from 'lucide-react';
 import { z } from 'zod';
-import { isApiError } from '../../api/errors';
+import { extractFieldErrors, isApiError } from '../../api/errors';
 import {
   Button,
   Card,
@@ -70,6 +70,13 @@ export function ChangePasswordPage() {
       navigate('/', { replace: true });
     } catch (error) {
       if (isApiError(error)) {
+        const fieldErrs = extractFieldErrors(error);
+        if (fieldErrs.currentPassword) {
+          setError('currentPassword', { message: fieldErrs.currentPassword });
+        }
+        if (fieldErrs.newPassword) {
+          setError('newPassword', { message: fieldErrs.newPassword });
+        }
         setServerError(error.message);
       } else {
         setServerError('Unable to update password. Please try again.');

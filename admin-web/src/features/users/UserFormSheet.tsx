@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { KeyRound, LogOut } from 'lucide-react';
-import { isApiError } from '../../api/errors';
+import { extractFieldErrors, isApiError } from '../../api/errors';
 import {
   Button,
   DialogHeader,
@@ -67,6 +67,7 @@ export function UserFormSheet({
   );
   const [locationIds, setLocationIds] = useState<string[]>(user?.locationIds ?? []);
   const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const toggleLocation = (id: string) => {
@@ -78,7 +79,12 @@ export function UserFormSheet({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-    if (!name.trim() || !email.trim()) {
+    setFieldErrors({});
+    const nextErrors: Record<string, string> = {};
+    if (!name.trim()) nextErrors.name = 'Full name is required.';
+    if (!email.trim()) nextErrors.email = 'Email is required.';
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
       setFormError('Name and email are required.');
       return;
     }
@@ -111,7 +117,12 @@ export function UserFormSheet({
         onClose();
       }
     } catch (err) {
-      setFormError(isApiError(err) ? err.message : 'Unable to save user.');
+      if (isApiError(err)) {
+        setFieldErrors(extractFieldErrors(err));
+        setFormError(err.message);
+      } else {
+        setFormError('Unable to save user.');
+      }
     }
   };
 
@@ -165,36 +176,42 @@ export function UserFormSheet({
       )}
 
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-        <FormField label="Full name" required>
-          {({ id }) => (
+        <FormField label="Full name" error={fieldErrors.name} required>
+          {({ id, describedBy, hasError }) => (
             <Input
               id={id}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Sanyam Gehlot"
+              hasError={hasError}
+              aria-describedby={describedBy}
             />
           )}
         </FormField>
 
-        <FormField label="Email" required>
-          {({ id }) => (
+        <FormField label="Email" error={fieldErrors.email} required>
+          {({ id, describedBy, hasError }) => (
             <Input
               id={id}
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="staff@smartinventory.local"
+              hasError={hasError}
+              aria-describedby={describedBy}
             />
           )}
         </FormField>
 
-        <FormField label="Phone">
-          {({ id }) => (
+        <FormField label="Phone" error={fieldErrors.phone}>
+          {({ id, describedBy, hasError }) => (
             <Input
               id={id}
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="+919876543210"
+              hasError={hasError}
+              aria-describedby={describedBy}
             />
           )}
         </FormField>
@@ -256,12 +273,17 @@ export function UserFormSheet({
               </label>
             ))}
           </div>
-          <FormField label="Approval limit qty">
-            {({ id }) => (
+          <FormField
+            label="Approval limit qty"
+            error={fieldErrors['permissions.approvalLimitQty']}
+          >
+            {({ id, describedBy, hasError }) => (
               <Input
                 id={id}
                 type="number"
                 min={0}
+                hasError={hasError}
+                aria-describedby={describedBy}
                 value={permissions.approvalLimitQty}
                 onChange={(e) =>
                   setPermissions((prev) => ({
