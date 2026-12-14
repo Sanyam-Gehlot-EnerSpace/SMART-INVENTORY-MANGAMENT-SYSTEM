@@ -1,8 +1,10 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/network/connectivity_provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/theme/app_theme.dart';
@@ -10,15 +12,15 @@ import '../../core/theme/app_tokens.dart';
 import 'app_backdrop.dart';
 import 'offline_banner.dart';
 
-class AppShell extends StatelessWidget {
+class AppShell extends ConsumerWidget {
   const AppShell({
     super.key,
     required this.navigationShell,
-    this.isOffline = false,
+    this.isOffline,
   });
 
   final StatefulNavigationShell navigationShell;
-  final bool isOffline;
+  final bool? isOffline;
 
   static const _tabs = [
     ShellTab(icon: Icons.home_outlined, activeIcon: Icons.home_rounded, label: 'Home'),
@@ -37,13 +39,14 @@ class AppShell extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool offline = isOffline ?? (ref.watch(isOfflineProvider) == true);
     return AppBackdrop(
       child: Scaffold(
         extendBody: true,
         body: Column(
           children: [
-            OfflineBanner(isOffline: isOffline),
+            OfflineBanner(isOffline: offline),
             Expanded(child: navigationShell),
           ],
         ),

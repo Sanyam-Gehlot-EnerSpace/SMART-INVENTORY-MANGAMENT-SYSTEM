@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/presentation/auth_controller.dart';
+import 'features/profile/presentation/settings_controller.dart';
 
 void main() {
   runApp(const ProviderScope(child: StaffApp()));
@@ -32,11 +33,12 @@ class _StaffAppState extends ConsumerState<StaffApp> {
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
+    final prefs = ref.watch(settingsControllerProvider);
     return MaterialApp.router(
       title: 'Smart Inventory Staff',
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
-      themeMode: ThemeMode.system,
+      themeMode: prefs.themeMode,
       routerConfig: router,
     );
   }

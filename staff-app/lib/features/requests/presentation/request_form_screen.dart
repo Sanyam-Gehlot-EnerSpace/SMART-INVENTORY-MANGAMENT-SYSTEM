@@ -1,0 +1,631 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/models/master_data.dart';
+import '../../../core/network/api_exception.dart';
+import '../../../core/network/connectivity_provider.dart';
+import '../../../core/storage/draft_repository.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_text.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../shared/widgets/widgets.dart';
+import '../../auth/presentation/auth_controller.dart';
+import '../../home/presentation/home_controller.dart';
+import '../../items/domain/item.dart';
+import '../../items/presentation/inventory_controller.dart';
+import '../data/photo_picker_service.dart';
+import '../data/requests_repository.dart';
+import '../domain/inventory_request.dart';
+
+class RequestFormScreen extends ConsumerStatefulWidget {
+  const RequestFormScreen({
+    super.key,
+    this.requestId,
+    this.initialType,
+    this.initialSku,
+    this.initialBarcode,
+  });
+
+  final String? requestId;
+  final String? initialType;
+  final String? initialSku;
+  final String? initialBarcode;
+
+  @override
+  ConsumerState<RequestFormScreen> createState() => _RequestFormScreenState();
+}
+
+class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
+  static const _types = [
+    'DAMAGE',
+    'EXPIRED',
+    'ADJUSTMENT',
+    'WRITE_OFF',
+    'NEW_ITEM',
+  ];
+
+  final _skuController = TextEditingController();
+  final _noteController = TextEditingController();
+  final _newNameController = TextEditingController();
+  final _newBarcodeController = TextEditingController();
+
+  late String _type;
+  Item? _item;
+  num _qty = 1;
+  bool _isPositiveAdjustment = false;
+  String? _selectedReasonCode;
+  String? _newCategoryId;
+  String? _newUnitId;
+  final List<String> _photoUrls = [];
+
+  List<ReasonCode> _reasons = const [];
+  List<Category> _categories = const [];
+  List<UnitModel> _units = const [];
+  num _photoRequiredAboveQty = 0;
+
+  bool _loadingMeta = true;
+  bool _uploadingPhoto = false;
+  bool _submitting = false;
+  String? _errorMessage;
+  String? _pendingIdempotencyKey;
+
+  static const _draftKey = 'request_new';
+
+  Future<void> _restoreDraft() async {
+    if (_isResubmit || widget.initialSku != null || widget.initialBarcode != null) {
+      return;
+    }
+    try {
+      final draft = await ref.read(draftRepositoryProvider).loadDraft(_draftKey);
+      if (!mounted || draft == null) return;
+      setState(() {
+        if (draft['type'] is String && _types.contains(draft['type'])) {
+          _type = draft['type'] as String;
+        }
+        _noteController.text = draft['note'] as String? ?? '';
+        _selectedReasonCode = draft['reasonCode'] as String?;
+        _qty = draft['qty'] as num? ?? 1;
+        _newNameController.text = draft['newName'] as String? ?? '';
+        _newBarcodeController.text = draft['newBarcode'] as String? ?? '';
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveDraft() async {
+    if (_isResubmit) return;
+    try {
+      await ref.read(draftRepositoryProvider).saveDraft(_draftKey, {
+        'type': _type,
+        'note': _noteController.text,
+        'reasonCode': _selectedReasonCode,
+        'qty': _qty,
+        'newName': _newNameController.text,
+        'newBarcode': _newBarcodeController.text,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _clearDraft() async {
+    if (_isResubmit) return;
+    try {
+      await ref.read(draftRepositoryProvider).clearDraft(_draftKey);
+    } catch (_) {}
+  }
+
+  bool get _isResubmit => widget.requestId != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _type = _types.contains(widget.initialType)
+        ? widget.initialType!
+        : 'DAMAGE';
+    if (widget.initialBarcode != null) {
+      _newBarcodeController.text = widget.initialBarcode!;
+    }
+    if (widget.initialSku != null && widget.initialSku!.isNotEmpty) {
+      _skuController.text = widget.initialSku!;
+      Future.microtask(() => _lookupItem(widget.initialSku!));
+    }
+    Future.microtask(_loadInitialData);
+    Future.microtask(_restoreDraft);
+  }
+
+  @override
+  void dispose() {
+    _skuController.dispose();
+    _noteController.dispose();
+    _newNameController.dispose();
+    _newBarcodeController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadInitialData() async {
+    try {
+      final itemsRepo = ref.read(itemsRepositoryProvider);
+      final reqRepo = ref.read(requestsRepositoryProvider);
+      final results = await Future.wait([
+        itemsRepo.getSettings(),
+        itemsRepo.listCategories(),
+        reqRepo.listUnits(),
+      ]);
+
+      final settings = results[0] as AppSettings;
+      final cats = results[1] as List<Category>;
+      final units = results[2] as List<UnitModel>;
+
+      if (_isResubmit) {
+        final existing = await reqRepo.getRequest(widget.requestId!);
+        if (!mounted) return;
+        setState(() {
+          _type = existing.type;
+          _selectedReasonCode = existing.reasonCode;
+          _noteController.text = existing.note ?? '';
+          _photoUrls
+            ..clear()
+            ..addAll(existing.photoUrls);
+          if (existing.qtyDelta != null) {
+            _isPositiveAdjustment = existing.qtyDelta! > 0;
+            _qty = existing.qtyDelta!.abs();
+          }
+          if (existing.newItem != null) {
+            _newNameController.text = existing.newItem!.name;
+            _newCategoryId = existing.newItem!.categoryId;
+            _newUnitId = existing.newItem!.unitId;
+            _newBarcodeController.text = existing.newItem!.barcode ?? '';
+          }
+        });
+      }
+
+      if (mounted) {
+        setState(() {
+          _reasons = settings.reasonCodes;
+          _photoRequiredAboveQty = settings.photoRequiredAboveQty;
+          _categories = cats;
+          _units = units;
+          _loadingMeta = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingMeta = false);
+    }
+  }
+
+  Future<void> _lookupItem(String raw) async {
+    final code = raw.trim();
+    if (code.isEmpty) return;
+    setState(() => _errorMessage = null);
+    try {
+      final res = await ref.read(itemsRepositoryProvider).lookupByCode(code);
+      if (mounted) setState(() => _item = res.item);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _errorMessage = e.friendlyMessage);
+    }
+  }
+
+  Future<void> _attachPhoto({required bool fromCamera}) async {
+    final path = await ref
+        .read(photoPickerServiceProvider)
+        .pickImagePath(fromCamera: fromCamera);
+    if (path == null || path.isEmpty) return;
+
+    setState(() {
+      _uploadingPhoto = true;
+      _errorMessage = null;
+    });
+    try {
+      final url = await ref.read(requestsRepositoryProvider).uploadPhoto(path);
+      if (mounted) {
+        setState(() => _photoUrls.add(url));
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _errorMessage = e.friendlyMessage);
+    } finally {
+      if (mounted) setState(() => _uploadingPhoto = false);
+    }
+  }
+
+  Future<void> _submit() async {
+    final location = ref.read(authControllerProvider).selectedLocation;
+    if (location == null) return;
+
+    if (_type == 'NEW_ITEM') {
+      if (_newNameController.text.trim().isEmpty ||
+          _newCategoryId == null ||
+          _newUnitId == null) {
+        setState(() {
+          _errorMessage = 'Enter item name, category, and unit.';
+        });
+        return;
+      }
+    } else {
+      if (_item == null && !_isResubmit) {
+        setState(() => _errorMessage = 'Select an item by SKU or barcode.');
+        return;
+      }
+      if (_qty > _photoRequiredAboveQty && _photoUrls.isEmpty) {
+        setState(() {
+          _errorMessage =
+              'Photo evidence is required for quantities above $_photoRequiredAboveQty.';
+        });
+        return;
+      }
+    }
+
+    final signedDelta = _type == 'ADJUSTMENT'
+        ? (_isPositiveAdjustment ? _qty : -_qty)
+        : -_qty;
+
+    final user = ref.read(authControllerProvider).user;
+    final directAdjust = !_isResubmit &&
+        _type == 'ADJUSTMENT' &&
+        (user?.permissions.approveSmallAdjustments ?? false) &&
+        _qty <= (user?.permissions.approvalLimitQty ?? 0);
+
+    if (directAdjust && (_selectedReasonCode == null || _item == null)) {
+      setState(() => _errorMessage = 'Select a reason code and item.');
+      return;
+    }
+
+    _pendingIdempotencyKey ??=
+        ref.read(dioClientProvider).newIdempotencyKey();
+
+    setState(() {
+      _submitting = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final repo = ref.read(requestsRepositoryProvider);
+      if (_isResubmit) {
+        await repo.resubmitRequest(
+          widget.requestId!,
+          type: _type,
+          locationId: location.id,
+          itemId: _item?.id,
+          qtyDelta: _type == 'NEW_ITEM' ? null : signedDelta,
+          reasonCode: _selectedReasonCode,
+          note: _noteController.text,
+          photoUrls: _photoUrls,
+          newItem: _type == 'NEW_ITEM'
+              ? NewItemDraft(
+                  name: _newNameController.text.trim(),
+                  categoryId: _newCategoryId!,
+                  unitId: _newUnitId!,
+                  barcode: _newBarcodeController.text.trim(),
+                )
+              : null,
+        );
+      } else if (directAdjust) {
+        await repo.postDirectAdjustment(
+          locationId: location.id,
+          itemId: _item!.id,
+          qtyDelta: signedDelta,
+          reasonCode: _selectedReasonCode!,
+          note: _noteController.text,
+          idempotencyKey: _pendingIdempotencyKey!,
+        );
+      } else {
+        await repo.createRequest(
+          type: _type,
+          locationId: location.id,
+          itemId: _type == 'NEW_ITEM' ? null : _item?.id,
+          qtyDelta: _type == 'NEW_ITEM' ? null : signedDelta,
+          reasonCode: _selectedReasonCode,
+          note: _noteController.text,
+          photoUrls: _photoUrls,
+          newItem: _type == 'NEW_ITEM'
+              ? NewItemDraft(
+                  name: _newNameController.text.trim(),
+                  categoryId: _newCategoryId!,
+                  unitId: _newUnitId!,
+                  barcode: _newBarcodeController.text.trim(),
+                )
+              : null,
+          idempotencyKey: _pendingIdempotencyKey!,
+        );
+      }
+
+      _pendingIdempotencyKey = null;
+      await _clearDraft();
+      ref.invalidate(myRequestsProvider);
+      ref.invalidate(homeControllerProvider);
+      ref.invalidate(inventoryStockProvider);
+      if (!mounted) return;
+      AppTheme.hapticSuccess();
+      Navigator.of(context).maybePop();
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _errorMessage = e.friendlyMessage);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final isOffline = ref.watch(isOfflineProvider);
+
+    return AppBackdrop(
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(_isResubmit ? 'Resubmit Request' : 'New Request'),
+        ),
+        body: _loadingMeta
+            ? const Padding(
+                padding: EdgeInsets.all(AppSpace.xl),
+                child: AppSkeleton(count: 3, height: 80),
+              )
+            : ListView(
+                padding: const EdgeInsets.all(AppSpace.xl),
+                children: [
+                  OfflineBanner(isOffline: isOffline),
+                  if (isOffline) const SizedBox(height: AppSpace.md),
+                  if (_errorMessage != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(AppSpace.md),
+                      decoration: BoxDecoration(
+                        color: AppColors.criticalBg,
+                        borderRadius: BorderRadius.circular(AppRadius.inner),
+                      ),
+                      child: Text(
+                        _errorMessage!,
+                        style: AppText.bodySm.copyWith(
+                          color: AppColors.critical,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpace.md),
+                  ],
+                  if (!_isResubmit) ...[
+                    Wrap(
+                      spacing: AppSpace.sm,
+                      runSpacing: AppSpace.sm,
+                      children: _types.map((t) {
+                        return ChoiceChip(
+                          label: Text(t),
+                          selected: _type == t,
+                          onSelected: (_) {
+                            AppTheme.hapticTap();
+                            setState(() => _type = t);
+                            _saveDraft();
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: AppSpace.lg),
+                  ],
+                  if (_type == 'NEW_ITEM') ...[
+                    GlassCard(
+                      child: Column(
+                        children: [
+                          AppTextField(
+                            controller: _newNameController,
+                            label: 'Item name',
+                            hint: 'Heavy Duty Gloves',
+                          ),
+                          const SizedBox(height: AppSpace.md),
+                          DropdownButtonFormField<String>(
+                            initialValue: _newCategoryId,
+                            decoration:
+                                const InputDecoration(labelText: 'Category'),
+                            items: _categories
+                                .map(
+                                  (c) => DropdownMenuItem(
+                                    value: c.id,
+                                    child: Text(c.name),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) =>
+                                setState(() => _newCategoryId = v),
+                          ),
+                          const SizedBox(height: AppSpace.md),
+                          DropdownButtonFormField<String>(
+                            initialValue: _newUnitId,
+                            decoration:
+                                const InputDecoration(labelText: 'Unit'),
+                            items: _units
+                                .map(
+                                  (u) => DropdownMenuItem(
+                                    value: u.id,
+                                    child: Text('${u.name} (${u.symbol})'),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) => setState(() => _newUnitId = v),
+                          ),
+                          const SizedBox(height: AppSpace.md),
+                          AppTextField(
+                            controller: _newBarcodeController,
+                            label: 'Barcode (optional)',
+                            hint: '8901234567899',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ] else ...[
+                    GlassCard(
+                      padding: const EdgeInsets.all(AppSpace.lg),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _skuController,
+                                  onSubmitted: _lookupItem,
+                                  decoration: InputDecoration(
+                                    hintText: 'Enter barcode or SKU',
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.inner,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: AppSpace.sm),
+                              SizedBox(
+                                height: AppTheme.minTouchTarget,
+                                child: FilledButton(
+                                  onPressed: () =>
+                                      _lookupItem(_skuController.text),
+                                  child: const Text('Find'),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (_item != null) ...[
+                            const SizedBox(height: AppSpace.md),
+                            Text(
+                              _item!.name,
+                              style: AppText.h2
+                                  .copyWith(color: tokens.textPrimary),
+                            ),
+                            const SizedBox(height: AppSpace.xs),
+                            BinChip(code: _item!.sku),
+                          ],
+                          const SizedBox(height: AppSpace.lg),
+                          if (_type == 'ADJUSTMENT') ...[
+                            Row(
+                              children: [
+                                ChoiceChip(
+                                  label: const Text('Decrease (-)'),
+                                  selected: !_isPositiveAdjustment,
+                                  onSelected: (_) => setState(
+                                    () => _isPositiveAdjustment = false,
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpace.sm),
+                                ChoiceChip(
+                                  label: const Text('Increase (+)'),
+                                  selected: _isPositiveAdjustment,
+                                  onSelected: (_) => setState(
+                                    () => _isPositiveAdjustment = true,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpace.md),
+                          ],
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Quantity',
+                                style: AppText.body
+                                    .copyWith(color: tokens.textPrimary),
+                              ),
+                              QtyStepper(
+                                value: _qty,
+                                min: 1,
+                                onChanged: (v) => setState(() => _qty = v),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_reasons.isNotEmpty) ...[
+                      const SizedBox(height: AppSpace.lg),
+                      Text(
+                        'Reason Code',
+                        style:
+                            AppText.label.copyWith(color: tokens.textSecondary),
+                      ),
+                      const SizedBox(height: AppSpace.sm),
+                      Wrap(
+                        spacing: AppSpace.sm,
+                        runSpacing: AppSpace.sm,
+                        children: _reasons.map((r) {
+                          return ChoiceChip(
+                            label: Text(r.label),
+                            selected: _selectedReasonCode == r.code,
+                            onSelected: (sel) => setState(
+                              () => _selectedReasonCode = sel ? r.code : null,
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: AppSpace.lg),
+                  GlassCard(
+                    padding: const EdgeInsets.all(AppSpace.lg),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Photos (${_photoUrls.length})',
+                          style: AppText.body.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpace.sm),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: PillButton(
+                                label: 'Camera',
+                                icon: Icons.camera_alt_outlined,
+                                variant: PillButtonVariant.secondary,
+                                showArrow: false,
+                                isLoading: _uploadingPhoto,
+                                height: AppTheme.minTouchTarget,
+                                onPressed: _uploadingPhoto
+                                    ? null
+                                    : () => _attachPhoto(fromCamera: true),
+                              ),
+                            ),
+                            const SizedBox(width: AppSpace.sm),
+                            Expanded(
+                              child: PillButton(
+                                label: 'Gallery',
+                                icon: Icons.photo_library_outlined,
+                                variant: PillButtonVariant.secondary,
+                                showArrow: false,
+                                isLoading: _uploadingPhoto,
+                                height: AppTheme.minTouchTarget,
+                                onPressed: _uploadingPhoto
+                                    ? null
+                                    : () => _attachPhoto(fromCamera: false),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_photoUrls.isNotEmpty) ...[
+                          const SizedBox(height: AppSpace.sm),
+                          Wrap(
+                            spacing: AppSpace.sm,
+                            runSpacing: AppSpace.xs,
+                            children: _photoUrls
+                                .map((url) => BinChip(code: url.split('/').last))
+                                .toList(),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpace.lg),
+                  AppTextField(
+                    controller: _noteController,
+                    label: 'Note',
+                    hint: 'Describe the issue or count difference',
+                  ),
+                  const SizedBox(height: AppSpace.xl),
+                  PillButton(
+                    label: _isResubmit ? 'Resubmit Request' : 'Submit Request',
+                    isLoading: _submitting,
+                    onPressed: isOffline ? null : _submit,
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}

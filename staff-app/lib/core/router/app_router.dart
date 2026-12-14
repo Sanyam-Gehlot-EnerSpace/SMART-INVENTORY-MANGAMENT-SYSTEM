@@ -2,12 +2,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/alerts/presentation/alerts_screen.dart';
 import '../../features/auth/domain/auth_state.dart';
 import '../../features/auth/presentation/auth_controller.dart';
 import '../../features/auth/presentation/change_password_screen.dart';
 import '../../features/auth/presentation/location_select_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
+import '../../features/home/presentation/home_screen.dart';
+import '../../features/items/presentation/inventory_screen.dart';
 import '../../features/profile/presentation/profile_shell_screen.dart';
+import '../../features/requests/presentation/activity_screen.dart';
+import '../../features/requests/presentation/my_requests_screen.dart';
+import '../../features/requests/presentation/request_form_screen.dart';
+import '../../features/scan/presentation/scan_screen.dart';
+import '../../features/stock_in/presentation/receive_screen.dart';
+import '../../features/stock_out/presentation/issue_screen.dart';
+import '../../features/tasks/presentation/tasks_screen.dart';
+import '../../features/transfer/presentation/bin_move_screen.dart';
+import '../../features/transfer/presentation/transfer_receive_screen.dart';
+import '../../features/transfer/presentation/transfer_send_screen.dart';
+import '../../features/transfer/presentation/transfers_screen.dart';
 import '../../shared/widgets/widgets.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -67,6 +81,64 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/location-select',
         builder: (_, _) => const LocationSelectScreen(),
       ),
+      GoRoute(
+        path: '/stock-in',
+        builder: (_, state) => ReceiveScreen(
+          initialCode: state.uri.queryParameters['sku'],
+        ),
+      ),
+      GoRoute(
+        path: '/stock-out',
+        builder: (_, state) => IssueScreen(
+          initialCode: state.uri.queryParameters['sku'],
+        ),
+      ),
+      GoRoute(
+        path: '/transfers',
+        builder: (_, _) => const TransfersScreen(),
+      ),
+      GoRoute(
+        path: '/transfers/new',
+        builder: (_, _) => const TransferSendScreen(),
+      ),
+      GoRoute(
+        path: '/transfers/:id/receive',
+        builder: (_, state) => TransferReceiveScreen(
+          transferId: state.pathParameters['id']!,
+        ),
+      ),
+      GoRoute(
+        path: '/bin-move',
+        builder: (_, state) => BinMoveScreen(
+          initialSku: state.uri.queryParameters['sku'],
+        ),
+      ),
+      GoRoute(
+        path: '/requests',
+        builder: (_, _) => const MyRequestsScreen(),
+      ),
+      GoRoute(
+        path: '/requests/new',
+        builder: (_, state) => RequestFormScreen(
+          initialType: state.uri.queryParameters['type'],
+          initialSku: state.uri.queryParameters['sku'],
+          initialBarcode: state.uri.queryParameters['barcode'],
+        ),
+      ),
+      GoRoute(
+        path: '/requests/:id/edit',
+        builder: (_, state) => RequestFormScreen(
+          requestId: state.pathParameters['id'],
+        ),
+      ),
+      GoRoute(
+        path: '/activity',
+        builder: (_, _) => const ActivityScreen(),
+      ),
+      GoRoute(
+        path: '/alerts',
+        builder: (_, _) => const AlertsScreen(),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
           return AppShell(navigationShell: navigationShell);
@@ -76,11 +148,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/home',
-                builder: (_, _) => const TabPlaceholderScreen(
-                  title: 'Home',
-                  subtitle: 'Tasks, alerts, and quick actions arrive in S2.',
-                  icon: Icons.home_rounded,
-                ),
+                builder: (_, _) => const HomeScreen(),
               ),
             ],
           ),
@@ -88,11 +156,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/tasks',
-                builder: (_, _) => const TabPlaceholderScreen(
-                  title: 'Tasks',
-                  subtitle: 'Assigned transfers and requests arrive in S2.',
-                  icon: Icons.checklist_rounded,
-                ),
+                builder: (_, _) => const TasksScreen(),
               ),
             ],
           ),
@@ -100,11 +164,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/scan',
-                builder: (_, _) => const TabPlaceholderScreen(
-                  title: 'Scan',
-                  subtitle: 'Barcode scanner and lookup arrive in S2.',
-                  icon: Icons.qr_code_scanner_rounded,
-                ),
+                builder: (_, _) => const ScanScreen(),
               ),
             ],
           ),
@@ -112,11 +172,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/inventory',
-                builder: (_, _) => const TabPlaceholderScreen(
-                  title: 'Inventory',
-                  subtitle: 'Stock list and item details arrive in S2.',
-                  icon: Icons.inventory_2_rounded,
-                ),
+                builder: (_, _) => const InventoryScreen(),
               ),
             ],
           ),

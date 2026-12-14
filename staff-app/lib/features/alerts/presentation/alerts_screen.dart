@@ -1,0 +1,163 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+
+import '../../../core/network/api_exception.dart';
+import '../../../core/theme/app_text.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../shared/widgets/widgets.dart';
+import '../../home/presentation/home_controller.dart';
+import '../data/alerts_repository.dart';
+
+class AlertsScreen extends ConsumerWidget {
+  const AlertsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final unreadOnly = ref.watch(alertsUnreadOnlyProvider);
+    final alertsAsync = ref.watch(alertsListProvider);
+    final tokens = context.tokens;
+    final fmt = DateFormat.MMMd().add_jm();
+
+    return AppBackdrop(
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Alerts')),
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
+              child: Row(
+                children: [
+                  ChoiceChip(
+                    label: const Text('All'),
+                    selected: !unreadOnly,
+                    onSelected: (_) {
+                      AppTheme.hapticTap();
+                      ref
+                          .read(alertsUnreadOnlyProvider.notifier)
+                          .setUnreadOnly(false);
+                    },
+                  ),
+                  const SizedBox(width: AppSpace.sm),
+                  ChoiceChip(
+                    label: const Text('Unread'),
+                    selected: unreadOnly,
+                    onSelected: (_) {
+                      AppTheme.hapticTap();
+                      ref
+                          .read(alertsUnreadOnlyProvider.notifier)
+                          .setUnreadOnly(true);
+                    },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpace.md),
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: () async => ref.invalidate(alertsListProvider),
+                child: alertsAsync.when(
+                  loading: () => ListView(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: AppSpace.xl),
+                    children: const [AppSkeleton(count: 3, height: 84)],
+                  ),
+                  error: (err, _) => AppErrorState(
+                    message: err is ApiException
+                        ? err.friendlyMessage
+                        : 'Unable to load alerts.',
+                    onRetry: () => ref.invalidate(alertsListProvider),
+                  ),
+                  data: (alerts) {
+                    if (alerts.isEmpty) {
+                      return ListView(
+                        children: const [
+                          AppEmptyState(
+                            icon: Icons.notifications_none_rounded,
+                            title: 'No alerts',
+                            subtitle: 'You are all caught up.',
+                          ),
+                        ],
+                      );
+                    }
+
+                    return ListView.separated(
+                      padding: const EdgeInsets.all(AppSpace.xl),
+                      itemCount: alerts.length,
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(height: AppSpace.md),
+                      itemBuilder: (context, index) {
+                        final alert = alerts[index];
+                        return GlassCard(
+                          padding: EdgeInsets.zero,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(AppRadius.card),
+                            onTap: () async {
+                              if (!alert.read) {
+                                await ref
+                                    .read(alertsRepositoryProvider)
+                                    .markRead(alert.id);
+                                ref.invalidate(alertsListProvider);
+                                ref.invalidate(homeControllerProvider);
+                              }
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.all(AppSpace.lg),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          alert.title,
+                                          style: AppText.body.copyWith(
+                                            fontWeight: alert.read
+                                                ? FontWeight.w500
+                                                : FontWeight.w700,
+                                            color: tokens.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                      StatusChip(
+                                        label: alert.read ? 'Read' : 'New',
+                                        tone: alert.read
+                                            ? StatusTone.neutral
+                                            : StatusTone.warning,
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: AppSpace.xs),
+                                  Text(
+                                    alert.body,
+                                    style: AppText.bodySm.copyWith(
+                                      color: tokens.textSecondary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: AppSpace.xs),
+                                  Text(
+                                    fmt.format(alert.createdAt.toLocal()),
+                                    style: AppText.bodySm.copyWith(
+                                      color: tokens.textTertiary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

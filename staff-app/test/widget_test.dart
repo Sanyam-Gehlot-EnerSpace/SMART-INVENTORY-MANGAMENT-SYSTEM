@@ -11,12 +11,25 @@ import 'package:staff_app/core/theme/app_tokens.dart';
 import 'package:staff_app/features/auth/data/auth_repository.dart';
 import 'package:staff_app/features/auth/domain/user.dart';
 import 'package:staff_app/features/auth/presentation/auth_controller.dart';
+import 'package:staff_app/features/home/data/home_repository.dart';
+import 'package:staff_app/features/home/domain/home_data.dart';
+import 'package:staff_app/features/home/presentation/home_controller.dart';
+import 'package:staff_app/features/items/data/items_repository.dart';
+import 'package:staff_app/features/items/presentation/inventory_controller.dart';
+import 'package:staff_app/features/scan/data/camera_permission_service.dart';
+import 'package:staff_app/features/scan/presentation/scan_screen.dart';
 import 'package:staff_app/main.dart';
 import 'package:staff_app/shared/widgets/app_shell.dart';
 
 class _MockAuthRepository extends Mock implements AuthRepository {}
 
 class _MockTokenStorage extends Mock implements TokenStorage {}
+
+class _MockHomeRepository extends Mock implements HomeRepository {}
+
+class _MockItemsRepository extends Mock implements ItemsRepository {}
+
+class _MockPermissionService extends Mock implements CameraPermissionService {}
 
 const _testUser = User(
   id: '11111111-1111-4111-8111-111111111111',
@@ -80,6 +93,9 @@ void main() {
   testWidgets('authenticated session renders 5-slot pill bar with raised Scan', (tester) async {
     final mockRepo = _MockAuthRepository();
     final mockStorage = _MockTokenStorage();
+    final mockHome = _MockHomeRepository();
+    final mockItems = _MockItemsRepository();
+    final mockPerms = _MockPermissionService();
     when(() => mockStorage.getAccessToken())
         .thenAnswer((_) async => 'valid-token');
     when(() => mockStorage.getSelectedLocationId())
@@ -87,17 +103,34 @@ void main() {
     when(() => mockRepo.getMe()).thenAnswer((_) async => _testUser);
     when(() => mockRepo.getLocations())
         .thenAnswer((_) async => [_testLocation]);
+    when(() => mockHome.loadHome()).thenAnswer(
+      (_) async => const HomeData(tasks: [], alerts: [], requests: []),
+    );
+    when(
+      () => mockItems.listStock(
+        locationId: any(named: 'locationId'),
+        query: any(named: 'query'),
+        health: any(named: 'health'),
+      ),
+    ).thenAnswer((_) async => const []);
+    when(() => mockPerms.checkStatus())
+        .thenAnswer((_) async => CameraPermissionState.prompt);
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           authRepositoryProvider.overrideWithValue(mockRepo),
           tokenStorageProvider.overrideWithValue(mockStorage),
+          homeRepositoryProvider.overrideWithValue(mockHome),
+          itemsRepositoryProvider.overrideWithValue(mockItems),
+          cameraPermissionServiceProvider.overrideWithValue(mockPerms),
         ],
         child: const StaffApp(),
       ),
     );
     await tester.pumpAndSettle();
+
+    expect(find.text('Quick Actions'), findsOneWidget);
 
     final navFinder = find.byType(FloatingPillNavBar);
     expect(navFinder, findsOneWidget);
@@ -133,10 +166,7 @@ void main() {
 
     await tester.tap(scanFinder);
     await tester.pumpAndSettle();
-    expect(
-      find.text('Barcode scanner and lookup arrive in S2.'),
-      findsOneWidget,
-    );
+    expect(find.text('Allow Camera'), findsOneWidget);
 
     await tester.tap(
       find.descendant(
@@ -150,6 +180,11 @@ void main() {
     expect(find.text('WH-MAIN'), findsOneWidget);
     final codeWidget = tester.widget<Text>(find.text('WH-MAIN'));
     expect(codeWidget.style?.fontFamily, 'JetBrainsMono');
+    await tester.scrollUntilVisible(
+      find.text('Sign Out'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Sign Out'), findsOneWidget);
   });
 }

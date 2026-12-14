@@ -120,9 +120,27 @@ class AppTheme {
           side: BorderSide(color: tokens.cardBorder),
         ),
       ),
+      chipTheme: ChipThemeData(
+        backgroundColor: tokens.muted,
+        selectedColor: tokens.primaryPillBg,
+        labelStyle: AppText.label.copyWith(color: tokens.textPrimary),
+        secondaryLabelStyle: AppText.label.copyWith(color: tokens.primaryPillFg),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+        ),
+      ),
     );
   }
 
-  static Future<void> hapticTap() => HapticFeedback.selectionClick();
-  static Future<void> hapticSuccess() => HapticFeedback.lightImpact();
+  static bool hapticsEnabled = true;
+
+  static Future<void> hapticTap() async {
+    if (!hapticsEnabled) return;
+    await HapticFeedback.selectionClick();
+  }
+
+  static Future<void> hapticSuccess() async {
+    if (!hapticsEnabled) return;
+    await HapticFeedback.lightImpact();
+  }
 }
