@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -170,6 +172,13 @@ class _IssueScreenState extends ConsumerState<IssueScreen> {
     final location = ref.read(authControllerProvider).selectedLocation;
     if (location == null || _lines.isEmpty) return;
 
+    final undo = ref.read(undoSendServiceProvider);
+    const scope = 'stock_out';
+    if (undo.hasNoResponseFailureFor(scope)) {
+      await undo.retryLastFailed();
+      return;
+    }
+
     if (_purpose == IssuePurpose.other &&
         (_selectedReasonCode == null || _selectedReasonCode!.isEmpty)) {
       setState(() {
@@ -179,11 +188,24 @@ class _IssueScreenState extends ConsumerState<IssueScreen> {
       return;
     }
 
-    final idempotencyKey = ref.read(dioClientProvider).newIdempotencyKey();
     final snapshotLines = _lines.map((l) => l.toInput()).toList();
     final purpose = _purpose;
     final reasonCode = _selectedReasonCode;
     final note = _noteController.text;
+    final fingerprint = jsonEncode({
+      'locationId': location.id,
+      'purpose': purpose.value,
+      'reasonCode': reasonCode,
+      'note': note,
+      'lines': snapshotLines
+          .map((l) => {'itemId': l.itemId, 'qty': l.qty, 'binId': l.binId})
+          .toList(),
+    });
+    final idempotencyKey = undo.resolveKey(
+      scope: scope,
+      bodyFingerprint: fingerprint,
+      generateKey: () => ref.read(dioClientProvider).newIdempotencyKey(),
+    );
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
 
@@ -192,9 +214,11 @@ class _IssueScreenState extends ConsumerState<IssueScreen> {
       _canRetry = false;
     });
 
-    await ref.read(undoSendServiceProvider).schedule(
+    await undo.schedule(
           PendingAction(
             label: 'issue (${_lines.length} items)',
+            scope: scope,
+            bodyFingerprint: fingerprint,
             idempotencyKey: idempotencyKey,
             onCommit: (key) =>
                 ref.read(stockOutRepositoryProvider).postStockOut(

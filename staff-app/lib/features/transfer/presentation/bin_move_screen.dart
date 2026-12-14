@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -142,6 +144,13 @@ class _BinMoveScreenState extends ConsumerState<BinMoveScreen> {
       return;
     }
 
+    final undo = ref.read(undoSendServiceProvider);
+    const scope = 'bin_move';
+    if (undo.hasNoResponseFailureFor(scope)) {
+      await undo.retryLastFailed();
+      return;
+    }
+
     if (_fromBinId == _toBinId) {
       setState(() {
         _errorMessage = 'Destination bin must differ from source bin.';
@@ -150,11 +159,22 @@ class _BinMoveScreenState extends ConsumerState<BinMoveScreen> {
       return;
     }
 
-    final idempotencyKey = ref.read(dioClientProvider).newIdempotencyKey();
     final item = _item!;
     final fromBinId = _fromBinId!;
     final toBinId = _toBinId!;
     final qty = _qty;
+    final fingerprint = jsonEncode({
+      'locationId': loc.id,
+      'itemId': item.id,
+      'fromBinId': fromBinId,
+      'toBinId': toBinId,
+      'qty': qty,
+    });
+    final idempotencyKey = undo.resolveKey(
+      scope: scope,
+      bodyFingerprint: fingerprint,
+      generateKey: () => ref.read(dioClientProvider).newIdempotencyKey(),
+    );
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
 
@@ -163,9 +183,11 @@ class _BinMoveScreenState extends ConsumerState<BinMoveScreen> {
       _canRetry = false;
     });
 
-    await ref.read(undoSendServiceProvider).schedule(
+    await undo.schedule(
           PendingAction(
             label: 'bin move (${item.sku})',
+            scope: scope,
+            bodyFingerprint: fingerprint,
             idempotencyKey: idempotencyKey,
             onCommit: (key) => ref.read(transferRepositoryProvider).postBinMove(
                   locationId: loc.id,

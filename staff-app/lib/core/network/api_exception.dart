@@ -13,6 +13,12 @@ class ApiException implements Exception {
   final int? statusCode;
   final List<dynamic> details;
 
+  /// True when the server returned an HTTP error status.
+  bool get isServerRejection => statusCode != null;
+
+  /// True when the request failed before receiving any HTTP response (timeout, offline, etc.).
+  bool get isNoResponse => statusCode == null;
+
   String get friendlyMessage {
     switch (code) {
       case 'INVALID_CREDENTIALS':

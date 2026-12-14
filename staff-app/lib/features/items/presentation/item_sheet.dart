@@ -1,8 +1,10 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/network/api_config.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text.dart';
@@ -91,15 +93,28 @@ class _ItemSheetState extends ConsumerState<ItemSheet> {
                         Container(
                           width: 56,
                           height: 56,
+                          clipBehavior: Clip.antiAlias,
                           decoration: BoxDecoration(
                             color: tokens.muted,
                             borderRadius:
                                 BorderRadius.circular(AppRadius.inner),
                           ),
-                          child: Icon(
-                            Icons.inventory_2_outlined,
-                            color: tokens.textSecondary,
-                          ),
+                          child: widget.lookup.item.imageUrl != null &&
+                                  widget.lookup.item.imageUrl!.isNotEmpty
+                              ? CachedNetworkImage(
+                                  imageUrl: Uri.parse(ApiConfig.baseUrl)
+                                      .resolve(widget.lookup.item.imageUrl!)
+                                      .toString(),
+                                  fit: BoxFit.cover,
+                                  errorWidget: (_, _, _) => Icon(
+                                    Icons.inventory_2_outlined,
+                                    color: tokens.textSecondary,
+                                  ),
+                                )
+                              : Icon(
+                                  Icons.inventory_2_outlined,
+                                  color: tokens.textSecondary,
+                                ),
                         ),
                         const SizedBox(width: AppSpace.md),
                         Expanded(
@@ -422,14 +437,16 @@ class _MovementsTab extends ConsumerWidget {
   }
 }
 
-class _InfoTab extends StatelessWidget {
+class _InfoTab extends ConsumerWidget {
   const _InfoTab({required this.lookup});
 
   final ItemLookupResult lookup;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final item = lookup.item;
+    final canViewCost =
+        ref.watch(authControllerProvider).user?.permissions.viewCost ?? false;
     return Column(
       children: [
         _InfoRow(label: 'SKU', value: item.sku, mono: true),
@@ -437,7 +454,7 @@ class _InfoTab extends StatelessWidget {
           _InfoRow(label: 'Barcode', value: item.barcode!, mono: true),
         if (item.sellingPrice != null)
           _InfoRow(label: 'Selling Price', value: item.sellingPrice!),
-        if (item.costPrice != null)
+        if (canViewCost && item.costPrice != null)
           _InfoRow(label: 'Cost Price', value: item.costPrice!),
       ],
     );

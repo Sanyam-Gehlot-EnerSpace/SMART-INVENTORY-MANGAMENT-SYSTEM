@@ -558,4 +558,137 @@ void main() {
       () => mockTransfer.listTransfers(locationId: 'loc-1', direction: 'out'),
     ).called(1);
   });
+
+  testWidgets(
+      'IssueScreen retries same body+key after timeout and uses new key after 409 + edit',
+      (tester) async {
+    final mockItems = _MockItemsRepository();
+    final mockOut = _MockStockOutRepository();
+    final undo = UndoSendService(
+      delay: const Duration(seconds: 10),
+      observeLifecycle: false,
+    );
+    final seenNotes = <String?>[];
+    final seenKeys = <String>[];
+    var call = 0;
+
+    when(() => mockItems.getSettings()).thenAnswer(
+      (_) async => const AppSettings(
+        transferApprovalQty: 20,
+        adjustmentApprovalQty: 5,
+        photoRequiredAboveQty: 3,
+        reasonCodes: [
+          ReasonCode(
+            code: 'CUSTOMER_ORDER',
+            label: 'Customer Order',
+            appliesTo: ['OUT'],
+          ),
+        ],
+      ),
+    );
+    when(() => mockItems.lookupByCode('SKU-001'))
+        .thenAnswer((_) async => _lookup);
+    when(
+      () => mockOut.postStockOut(
+        locationId: 'loc-1',
+        lines: any(named: 'lines'),
+        purpose: IssuePurpose.sale,
+        reasonCode: any(named: 'reasonCode'),
+        note: any(named: 'note'),
+        idempotencyKey: any(named: 'idempotencyKey'),
+      ),
+    ).thenAnswer((inv) async {
+      call++;
+      seenNotes.add(inv.namedArguments[#note] as String?);
+      seenKeys.add(inv.namedArguments[#idempotencyKey] as String);
+      if (call == 1) {
+        throw const ApiException(code: 'NETWORK_ERROR', message: 'Timeout');
+      }
+      if (call == 2) {
+        throw const ApiException(
+          code: 'INSUFFICIENT_STOCK',
+          message: 'Insufficient stock',
+          statusCode: 409,
+        );
+      }
+      return const [];
+    });
+
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_MockAuthRepository()),
+          tokenStorageProvider.overrideWithValue(_MockTokenStorage()),
+          authControllerProvider.overrideWith(_TestAuthController.new),
+          itemsRepositoryProvider.overrideWithValue(mockItems),
+          stockOutRepositoryProvider.overrideWithValue(mockOut),
+          undoSendServiceProvider.overrideWithValue(undo),
+          draftRepositoryProvider.overrideWithValue(DraftRepository(db)),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const IssueScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, 'SKU-001');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+
+    final noteField = find.descendant(
+      of: find.byType(AppTextField),
+      matching: find.byType(TextField),
+    );
+    await tester.ensureVisible(noteField);
+    await tester.enterText(noteField, 'Initial timeout note');
+    await tester.pumpAndSettle();
+
+    final confirmBtn = find.widgetWithText(PillButton, 'Confirm Issue');
+    Future<void> scrollAndTapConfirm() async {
+      await tester.scrollUntilVisible(
+        confirmBtn,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(confirmBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(confirmBtn);
+      await tester.pumpAndSettle();
+    }
+
+    await scrollAndTapConfirm();
+    await undo.flushNow();
+    await tester.pumpAndSettle();
+
+    // 1. After timeout: editing note and tapping Confirm Issue still retries exact same body+key.
+    await tester.scrollUntilVisible(
+      noteField,
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(noteField);
+    await tester.enterText(noteField, 'Changed note');
+    await tester.pumpAndSettle();
+
+    await scrollAndTapConfirm();
+
+    expect(seenKeys.length, 2);
+    expect(seenKeys[1], seenKeys[0]);
+    expect(seenNotes[0], 'Initial timeout note');
+    expect(seenNotes[1], 'Initial timeout note');
+
+    // 2. Call 2 returned 409 server rejection + form already has 'Changed note' != 'Initial timeout note' -> new key.
+    await scrollAndTapConfirm();
+    await undo.flushNow();
+    await tester.pumpAndSettle();
+
+    expect(seenKeys.length, 3);
+    expect(seenKeys[2], isNot(seenKeys[0]));
+    expect(seenNotes[2], 'Changed note');
+    undo.dispose();
+  });
 }

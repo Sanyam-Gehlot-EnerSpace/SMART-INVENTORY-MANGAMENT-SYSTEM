@@ -439,6 +439,117 @@ void main() {
     expect(seenKeys[2], isNot(seenKeys[0]));
   });
 
+  testWidgets(
+      'RequestFormScreen retries exact same body and key after timeout even if edited',
+      (tester) async {
+    final mockItems = _MockItemsRepository();
+    final mockReq = _MockRequestsRepository();
+    final seenNotes = <String?>[];
+    final seenKeys = <String>[];
+    var attempts = 0;
+
+    when(() => mockItems.getSettings()).thenAnswer(
+      (_) async => const AppSettings(
+        transferApprovalQty: 20,
+        adjustmentApprovalQty: 5,
+        photoRequiredAboveQty: 5,
+        reasonCodes: [],
+      ),
+    );
+    when(() => mockItems.listCategories()).thenAnswer(
+      (_) async => const [Category(id: 'cat-1', name: 'Power Tools')],
+    );
+    when(() => mockReq.listUnits()).thenAnswer(
+      (_) async => const [UnitModel(id: 'unit-1', name: 'Piece', symbol: 'pcs')],
+    );
+    when(() => mockItems.lookupByCode('SKU-001'))
+        .thenAnswer((_) async => _lookup);
+    when(
+      () => mockReq.createRequest(
+        type: 'DAMAGE',
+        locationId: 'loc-1',
+        itemId: 'item-1',
+        qtyDelta: 1,
+        reasonCode: any(named: 'reasonCode'),
+        note: any(named: 'note'),
+        photoUrls: any(named: 'photoUrls'),
+        newItem: null,
+        idempotencyKey: any(named: 'idempotencyKey'),
+      ),
+    ).thenAnswer((inv) async {
+      attempts++;
+      seenNotes.add(inv.namedArguments[#note] as String?);
+      seenKeys.add(inv.namedArguments[#idempotencyKey] as String);
+      if (attempts == 1) {
+        throw const ApiException(
+          code: 'NETWORK_ERROR',
+          message: 'Request timed out',
+        );
+      }
+      return InventoryRequest(
+        id: 'req-timeout-ok',
+        type: 'DAMAGE',
+        status: 'PENDING',
+        locationId: 'loc-1',
+        photoUrls: const [],
+        createdAt: DateTime(2026, 12, 14),
+      );
+    });
+
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_MockAuthRepository()),
+          tokenStorageProvider.overrideWithValue(_MockTokenStorage()),
+          authControllerProvider.overrideWith(_TestAuthController.new),
+          itemsRepositoryProvider.overrideWithValue(mockItems),
+          requestsRepositoryProvider.overrideWithValue(mockReq),
+          draftRepositoryProvider.overrideWithValue(DraftRepository(db)),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const RequestFormScreen(
+            initialType: 'DAMAGE',
+            initialSku: 'SKU-001',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final noteField = find.descendant(
+      of: find.byType(AppTextField),
+      matching: find.byType(TextField),
+    );
+    await tester.ensureVisible(noteField);
+    await tester.enterText(noteField, 'First timeout body');
+    await tester.pumpAndSettle();
+
+    final submitBtn = find.widgetWithText(PillButton, 'Submit Request');
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(submitBtn);
+    await tester.tap(submitBtn);
+    await tester.pumpAndSettle();
+
+    // Even if user edits note after a timeout, retry sends exact same body & key.
+    await tester.ensureVisible(noteField);
+    await tester.enterText(noteField, 'Edited while timed out');
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(submitBtn);
+    await tester.tap(submitBtn);
+    await tester.pumpAndSettle();
+
+    expect(seenKeys.length, 2);
+    expect(seenKeys[1], seenKeys[0]);
+    expect(seenNotes, ['First timeout body', 'First timeout body']);
+  });
+
   testWidgets('MyRequestsScreen supports cancel and shows Resubmit for SENT_BACK',
       (tester) async {
     final mockReq = _MockRequestsRepository();

@@ -4,18 +4,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../shared/widgets/toast_pill.dart';
+import 'api_exception.dart';
 
 class PendingAction {
   PendingAction({
     required this.label,
     required this.idempotencyKey,
     required this.onCommit,
+    this.scope = '',
+    this.bodyFingerprint = '',
     this.onSuccess,
     this.onError,
   });
 
   final String label;
   final String idempotencyKey;
+  final String scope;
+  final String bodyFingerprint;
   final Future<void> Function(String idempotencyKey) onCommit;
   final VoidCallback? onSuccess;
   final void Function(Object error)? onError;
@@ -43,12 +48,47 @@ class UndoSendService extends ChangeNotifier with WidgetsBindingObserver {
   Timer? _timer;
   PendingAction? _pending;
   PendingAction? _lastFailed;
+  Object? _lastFailedError;
+  ScaffoldMessengerState? _messenger;
   bool _isSending = false;
 
   bool get hasPending => _pending != null;
   bool get isSending => _isSending;
   String? get pendingLabel => _pending?.label;
   PendingAction? get lastFailed => _lastFailed;
+  Object? get lastFailedError => _lastFailedError;
+
+  static bool isNoResponseError(Object? error) {
+    if (error is ApiException) return error.isNoResponse;
+    return error != null;
+  }
+
+  /// True when the last failure for [scope] had no HTTP response (timeout / network).
+  bool hasNoResponseFailureFor(String scope) {
+    final failed = _lastFailed;
+    if (failed == null || failed.scope != scope) return false;
+    return isNoResponseError(_lastFailedError);
+  }
+
+  /// Returns a new key only when [scope]'s prior submit was rejected by the server
+  /// and [bodyFingerprint] changed; reuses the existing key if unchanged.
+  String resolveKey({
+    required String scope,
+    required String bodyFingerprint,
+    required String Function() generateKey,
+  }) {
+    final failed = _lastFailed;
+    final err = _lastFailedError;
+    if (failed != null && failed.scope == scope) {
+      if (isNoResponseError(err)) {
+        return failed.idempotencyKey;
+      }
+      if (failed.bodyFingerprint == bodyFingerprint) {
+        return failed.idempotencyKey;
+      }
+    }
+    return generateKey();
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -68,7 +108,9 @@ class UndoSendService extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     _lastFailed = null;
+    _lastFailedError = null;
     _pending = action;
+    _messenger = messenger;
     _timer?.cancel();
     _timer = Timer(delay, () => unawaited(flushNow()));
     notifyListeners();
@@ -108,15 +150,19 @@ class UndoSendService extends ChangeNotifier with WidgetsBindingObserver {
     _timer?.cancel();
     _timer = null;
     _pending = null;
+    _messenger?.hideCurrentSnackBar();
+    _messenger = null;
     _isSending = true;
     notifyListeners();
 
     try {
       await action.onCommit(action.idempotencyKey);
       _lastFailed = null;
+      _lastFailedError = null;
       action.onSuccess?.call();
     } catch (e) {
       _lastFailed = action;
+      _lastFailedError = e;
       action.onError?.call(e);
     } finally {
       _isSending = false;
@@ -133,8 +179,10 @@ class UndoSendService extends ChangeNotifier with WidgetsBindingObserver {
     try {
       await action.onCommit(action.idempotencyKey);
       _lastFailed = null;
+      _lastFailedError = null;
       action.onSuccess?.call();
     } catch (e) {
+      _lastFailedError = e;
       action.onError?.call(e);
     } finally {
       _isSending = false;

@@ -74,6 +74,7 @@ final _testLookup = ItemLookupResult(
     barcode: '8901234567890',
     categoryId: '44444444-4444-4444-8444-444444444441',
     unitId: '66666666-6666-4666-8666-666666666661',
+    costPrice: '800.00',
     sellingPrice: '1250.50',
     archived: false,
   ),
@@ -242,6 +243,11 @@ void main() {
     await tester.tap(find.text('Movements'));
     await tester.pumpAndSettle();
     expect(find.text('STOCK_IN'), findsOneWidget);
+
+    await tester.tap(find.text('Info'));
+    await tester.pumpAndSettle();
+    expect(find.text('Selling Price'), findsOneWidget);
+    expect(find.text('Cost Price'), findsNothing);
   });
 
   testWidgets('ScanScreen handles permission prompt, manual lookup, and 404',

@@ -21,14 +21,17 @@ class MyRequestsScreen extends ConsumerStatefulWidget {
 class _MyRequestsScreenState extends ConsumerState<MyRequestsScreen> {
   String? _statusFilter;
   String? _cancellingId;
+  final Map<String, String> _cancelIdempotencyKeys = {};
 
   Future<void> _cancelRequest(String id) async {
     setState(() => _cancellingId = id);
     try {
-      final key = ref.read(dioClientProvider).newIdempotencyKey();
+      final key = _cancelIdempotencyKeys[id] ??=
+          ref.read(dioClientProvider).newIdempotencyKey();
       await ref
           .read(requestsRepositoryProvider)
           .cancelRequest(id, idempotencyKey: key);
+      _cancelIdempotencyKeys.remove(id);
       ref.invalidate(myRequestsProvider);
       ref.invalidate(homeControllerProvider);
     } on ApiException catch (e) {

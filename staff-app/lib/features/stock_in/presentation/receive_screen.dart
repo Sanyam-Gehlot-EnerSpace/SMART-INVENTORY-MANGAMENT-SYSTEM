@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -160,9 +162,27 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     final location = ref.read(authControllerProvider).selectedLocation;
     if (location == null || _lines.isEmpty) return;
 
-    final idempotencyKey = ref.read(dioClientProvider).newIdempotencyKey();
+    final undo = ref.read(undoSendServiceProvider);
+    const scope = 'stock_in';
+    if (undo.hasNoResponseFailureFor(scope)) {
+      await undo.retryLastFailed();
+      return;
+    }
+
     final snapshotLines = _lines.map((l) => l.toInput()).toList();
     final note = _noteController.text;
+    final fingerprint = jsonEncode({
+      'locationId': location.id,
+      'note': note,
+      'lines': snapshotLines
+          .map((l) => {'itemId': l.itemId, 'qty': l.qty, 'binId': l.binId})
+          .toList(),
+    });
+    final idempotencyKey = undo.resolveKey(
+      scope: scope,
+      bodyFingerprint: fingerprint,
+      generateKey: () => ref.read(dioClientProvider).newIdempotencyKey(),
+    );
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
 
@@ -171,9 +191,11 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
       _canRetry = false;
     });
 
-    await ref.read(undoSendServiceProvider).schedule(
+    await undo.schedule(
           PendingAction(
             label: 'receipt (${_lines.length} items)',
+            scope: scope,
+            bodyFingerprint: fingerprint,
             idempotencyKey: idempotencyKey,
             onCommit: (key) => ref.read(stockInRepositoryProvider).postStockIn(
                   locationId: location.id,

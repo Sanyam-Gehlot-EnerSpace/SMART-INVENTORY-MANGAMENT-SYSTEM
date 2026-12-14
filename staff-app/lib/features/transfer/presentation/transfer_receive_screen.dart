@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -69,7 +71,13 @@ class _TransferReceiveScreenState extends ConsumerState<TransferReceiveScreen> {
     final transfer = _transfer;
     if (transfer == null) return;
 
-    final idempotencyKey = ref.read(dioClientProvider).newIdempotencyKey();
+    final undo = ref.read(undoSendServiceProvider);
+    final scope = 'transfer_receive:${transfer.id}';
+    if (undo.hasNoResponseFailureFor(scope)) {
+      await undo.retryLastFailed();
+      return;
+    }
+
     final payloadLines = transfer.lines
         .map(
           (l) => {
@@ -78,6 +86,15 @@ class _TransferReceiveScreenState extends ConsumerState<TransferReceiveScreen> {
           },
         )
         .toList();
+    final fingerprint = jsonEncode({
+      'transferId': transfer.id,
+      'lines': payloadLines,
+    });
+    final idempotencyKey = undo.resolveKey(
+      scope: scope,
+      bodyFingerprint: fingerprint,
+      generateKey: () => ref.read(dioClientProvider).newIdempotencyKey(),
+    );
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
 
@@ -86,9 +103,11 @@ class _TransferReceiveScreenState extends ConsumerState<TransferReceiveScreen> {
       _canRetry = false;
     });
 
-    await ref.read(undoSendServiceProvider).schedule(
+    await undo.schedule(
           PendingAction(
             label: 'transfer receipt ${transfer.number}',
+            scope: scope,
+            bodyFingerprint: fingerprint,
             idempotencyKey: idempotencyKey,
             onCommit: (key) =>
                 ref.read(transferRepositoryProvider).receiveTransfer(

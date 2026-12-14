@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -69,30 +71,9 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
   bool _uploadingPhoto = false;
   bool _submitting = false;
   String? _errorMessage;
-  String? _pendingIdempotencyKey;
-  String _lastNote = '';
-  String _lastNewName = '';
-  String _lastNewBarcode = '';
-
-  void _invalidateIdempotencyKey() {
-    _pendingIdempotencyKey = null;
-  }
-
-  void _syncTextTracking() {
-    _lastNote = _noteController.text;
-    _lastNewName = _newNameController.text;
-    _lastNewBarcode = _newBarcodeController.text;
-  }
-
-  void _onBodyTextChanged() {
-    if (_noteController.text == _lastNote &&
-        _newNameController.text == _lastNewName &&
-        _newBarcodeController.text == _lastNewBarcode) {
-      return;
-    }
-    _syncTextTracking();
-    _invalidateIdempotencyKey();
-  }
+  _RequestSubmissionSnapshot? _pendingSubmission;
+  bool _lastSubmitWasNoResponse = false;
+  bool _lastSubmitWasServerRejection = false;
 
   static const _draftKey = 'request_new';
 
@@ -112,7 +93,6 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
         _qty = draft['qty'] as num? ?? 1;
         _newNameController.text = draft['newName'] as String? ?? '';
         _newBarcodeController.text = draft['newBarcode'] as String? ?? '';
-        _syncTextTracking();
       });
     } catch (_) {}
   }
@@ -149,10 +129,6 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
     if (widget.initialBarcode != null) {
       _newBarcodeController.text = widget.initialBarcode!;
     }
-    _syncTextTracking();
-    _noteController.addListener(_onBodyTextChanged);
-    _newNameController.addListener(_onBodyTextChanged);
-    _newBarcodeController.addListener(_onBodyTextChanged);
     if (widget.initialSku != null && widget.initialSku!.isNotEmpty) {
       _skuController.text = widget.initialSku!;
       Future.microtask(() => _lookupItem(widget.initialSku!));
@@ -215,7 +191,6 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
             _newUnitId = existing.newItem!.unitId;
             _newBarcodeController.text = existing.newItem!.barcode ?? '';
           }
-          _syncTextTracking();
         });
       }
 
@@ -240,10 +215,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
     try {
       final res = await ref.read(itemsRepositoryProvider).lookupByCode(code);
       if (mounted) {
-        setState(() {
-          if (_item?.id != res.item.id) _invalidateIdempotencyKey();
-          _item = res.item;
-        });
+        setState(() => _item = res.item);
       }
     } on ApiException catch (e) {
       if (mounted) setState(() => _errorMessage = e.friendlyMessage);
@@ -263,10 +235,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
     try {
       final url = await ref.read(requestsRepositoryProvider).uploadPhoto(path);
       if (mounted) {
-        setState(() {
-          _photoUrls.add(url);
-          _invalidateIdempotencyKey();
-        });
+        setState(() => _photoUrls.add(url));
       }
     } on ApiException catch (e) {
       if (mounted) setState(() => _errorMessage = e.friendlyMessage);
@@ -276,6 +245,12 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
   }
 
   Future<void> _submit() async {
+    if (_submitting) return;
+    if (_lastSubmitWasNoResponse && _pendingSubmission != null) {
+      await _executeSubmission(_pendingSubmission!);
+      return;
+    }
+
     final location = ref.read(authControllerProvider).selectedLocation;
     if (location == null) return;
 
@@ -320,9 +295,63 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
       return;
     }
 
-    _pendingIdempotencyKey ??=
-        ref.read(dioClientProvider).newIdempotencyKey();
+    final resolvedItemId =
+        _type == 'NEW_ITEM' ? null : (_item?.id ?? _existingItemId);
+    final newItem = _type == 'NEW_ITEM'
+        ? NewItemDraft(
+            name: _newNameController.text.trim(),
+            categoryId: _newCategoryId!,
+            unitId: _newUnitId!,
+            barcode: _newBarcodeController.text.trim(),
+          )
+        : null;
+    final bodySignature = jsonEncode({
+      'isResubmit': _isResubmit,
+      'requestId': widget.requestId,
+      'directAdjust': directAdjust,
+      'type': _type,
+      'locationId': location.id,
+      'itemId': directAdjust ? _item!.id : resolvedItemId,
+      'qtyDelta': requestQtyDelta,
+      'reasonCode': _selectedReasonCode,
+      'note': _noteController.text,
+      'photoUrls': _photoUrls,
+      if (newItem != null)
+        'newItem': {
+          'name': newItem.name,
+          'categoryId': newItem.categoryId,
+          'unitId': newItem.unitId,
+          'barcode': newItem.barcode,
+        },
+    });
 
+    final reuseSameKey = _pendingSubmission != null &&
+        _lastSubmitWasServerRejection &&
+        _pendingSubmission!.bodySignature == bodySignature;
+    final key = reuseSameKey
+        ? _pendingSubmission!.idempotencyKey
+        : ref.read(dioClientProvider).newIdempotencyKey();
+
+    final submission = _RequestSubmissionSnapshot(
+      idempotencyKey: key,
+      bodySignature: bodySignature,
+      isResubmit: _isResubmit,
+      requestId: widget.requestId,
+      type: _type,
+      locationId: location.id,
+      itemId: directAdjust ? _item!.id : resolvedItemId,
+      qtyDelta: requestQtyDelta,
+      reasonCode: _selectedReasonCode,
+      note: _noteController.text,
+      photoUrls: List<String>.unmodifiable(_photoUrls),
+      newItem: newItem,
+      directAdjust: directAdjust,
+    );
+    _pendingSubmission = submission;
+    await _executeSubmission(submission);
+  }
+
+  Future<void> _executeSubmission(_RequestSubmissionSnapshot submission) async {
     setState(() {
       _submitting = true;
       _errorMessage = null;
@@ -330,58 +359,44 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
 
     try {
       final repo = ref.read(requestsRepositoryProvider);
-      final resolvedItemId =
-          _type == 'NEW_ITEM' ? null : (_item?.id ?? _existingItemId);
-      if (_isResubmit) {
+      if (submission.isResubmit) {
         await repo.resubmitRequest(
-          widget.requestId!,
-          type: _type,
-          locationId: location.id,
-          itemId: resolvedItemId,
-          qtyDelta: requestQtyDelta,
-          reasonCode: _selectedReasonCode,
-          note: _noteController.text,
-          photoUrls: _photoUrls,
-          newItem: _type == 'NEW_ITEM'
-              ? NewItemDraft(
-                  name: _newNameController.text.trim(),
-                  categoryId: _newCategoryId!,
-                  unitId: _newUnitId!,
-                  barcode: _newBarcodeController.text.trim(),
-                )
-              : null,
+          submission.requestId!,
+          type: submission.type,
+          locationId: submission.locationId,
+          itemId: submission.itemId,
+          qtyDelta: submission.qtyDelta,
+          reasonCode: submission.reasonCode,
+          note: submission.note,
+          photoUrls: submission.photoUrls,
+          newItem: submission.newItem,
         );
-      } else if (directAdjust) {
+      } else if (submission.directAdjust) {
         await repo.postDirectAdjustment(
-          locationId: location.id,
-          itemId: _item!.id,
-          qtyDelta: requestQtyDelta!,
-          reasonCode: _selectedReasonCode!,
-          note: _noteController.text,
-          idempotencyKey: _pendingIdempotencyKey!,
+          locationId: submission.locationId,
+          itemId: submission.itemId!,
+          qtyDelta: submission.qtyDelta!,
+          reasonCode: submission.reasonCode!,
+          note: submission.note,
+          idempotencyKey: submission.idempotencyKey,
         );
       } else {
         await repo.createRequest(
-          type: _type,
-          locationId: location.id,
-          itemId: resolvedItemId,
-          qtyDelta: requestQtyDelta,
-          reasonCode: _selectedReasonCode,
-          note: _noteController.text,
-          photoUrls: _photoUrls,
-          newItem: _type == 'NEW_ITEM'
-              ? NewItemDraft(
-                  name: _newNameController.text.trim(),
-                  categoryId: _newCategoryId!,
-                  unitId: _newUnitId!,
-                  barcode: _newBarcodeController.text.trim(),
-                )
-              : null,
-          idempotencyKey: _pendingIdempotencyKey!,
+          type: submission.type,
+          locationId: submission.locationId,
+          itemId: submission.itemId,
+          qtyDelta: submission.qtyDelta,
+          reasonCode: submission.reasonCode,
+          note: submission.note,
+          photoUrls: submission.photoUrls,
+          newItem: submission.newItem,
+          idempotencyKey: submission.idempotencyKey,
         );
       }
 
-      _pendingIdempotencyKey = null;
+      _pendingSubmission = null;
+      _lastSubmitWasNoResponse = false;
+      _lastSubmitWasServerRejection = false;
       await _clearDraft();
       ref.invalidate(myRequestsProvider);
       ref.invalidate(homeControllerProvider);
@@ -390,7 +405,15 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
       AppTheme.hapticSuccess();
       Navigator.of(context).maybePop();
     } on ApiException catch (e) {
-      if (mounted) setState(() => _errorMessage = e.friendlyMessage);
+      if (mounted) {
+        setState(() {
+          _lastSubmitWasNoResponse = e.isNoResponse;
+          _lastSubmitWasServerRejection = e.isServerRejection;
+          _errorMessage = e.isNoResponse
+              ? '${e.friendlyMessage} Retry sends the exact same request safely.'
+              : e.friendlyMessage;
+        });
+      }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -443,10 +466,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                           selected: _type == t,
                           onSelected: (_) {
                             AppTheme.hapticTap();
-                            setState(() {
-                              _type = t;
-                              _invalidateIdempotencyKey();
-                            });
+                            setState(() => _type = t);
                             _saveDraft();
                           },
                         );
@@ -476,10 +496,8 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                                   ),
                                 )
                                 .toList(),
-                            onChanged: (v) => setState(() {
-                              _newCategoryId = v;
-                              _invalidateIdempotencyKey();
-                            }),
+                            onChanged: (v) =>
+                                setState(() => _newCategoryId = v),
                           ),
                           const SizedBox(height: AppSpace.md),
                           DropdownButtonFormField<String>(
@@ -494,10 +512,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                                   ),
                                 )
                                 .toList(),
-                            onChanged: (v) => setState(() {
-                              _newUnitId = v;
-                              _invalidateIdempotencyKey();
-                            }),
+                            onChanged: (v) => setState(() => _newUnitId = v),
                           ),
                           const SizedBox(height: AppSpace.md),
                           AppTextField(
@@ -559,10 +574,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                                   label: const Text('Decrease (-)'),
                                   selected: !_isPositiveAdjustment,
                                   onSelected: (_) => setState(
-                                    () {
-                                      _isPositiveAdjustment = false;
-                                      _invalidateIdempotencyKey();
-                                    },
+                                    () => _isPositiveAdjustment = false,
                                   ),
                                 ),
                                 const SizedBox(width: AppSpace.sm),
@@ -570,10 +582,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                                   label: const Text('Increase (+)'),
                                   selected: _isPositiveAdjustment,
                                   onSelected: (_) => setState(
-                                    () {
-                                      _isPositiveAdjustment = true;
-                                      _invalidateIdempotencyKey();
-                                    },
+                                    () => _isPositiveAdjustment = true,
                                   ),
                                 ),
                               ],
@@ -591,10 +600,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                               QtyStepper(
                                 value: _qty,
                                 min: 1,
-                                onChanged: (v) => setState(() {
-                                  _qty = v;
-                                  _invalidateIdempotencyKey();
-                                }),
+                                onChanged: (v) => setState(() => _qty = v),
                               ),
                             ],
                           ),
@@ -616,10 +622,9 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                           return ChoiceChip(
                             label: Text(r.label),
                             selected: _selectedReasonCode == r.code,
-                            onSelected: (sel) => setState(() {
-                              _selectedReasonCode = sel ? r.code : null;
-                              _invalidateIdempotencyKey();
-                            }),
+                            onSelected: (sel) => setState(
+                              () => _selectedReasonCode = sel ? r.code : null,
+                            ),
                           );
                         }).toList(),
                       ),
@@ -700,4 +705,36 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
       ),
     );
   }
+}
+
+class _RequestSubmissionSnapshot {
+  const _RequestSubmissionSnapshot({
+    required this.idempotencyKey,
+    required this.bodySignature,
+    required this.isResubmit,
+    required this.requestId,
+    required this.type,
+    required this.locationId,
+    required this.itemId,
+    required this.qtyDelta,
+    required this.reasonCode,
+    required this.note,
+    required this.photoUrls,
+    required this.newItem,
+    required this.directAdjust,
+  });
+
+  final String idempotencyKey;
+  final String bodySignature;
+  final bool isResubmit;
+  final String? requestId;
+  final String type;
+  final String locationId;
+  final String? itemId;
+  final num? qtyDelta;
+  final String? reasonCode;
+  final String note;
+  final List<String> photoUrls;
+  final NewItemDraft? newItem;
+  final bool directAdjust;
 }
