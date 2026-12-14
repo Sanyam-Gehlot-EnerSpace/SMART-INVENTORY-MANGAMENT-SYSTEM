@@ -5,13 +5,16 @@ import {
   refreshAccessToken,
   setAuthCallbacks,
 } from '../../api/client';
+import { useTheme } from '../../app/theme';
 import {
   changePasswordApi,
   getMeApi,
   loginApi,
   logoutApi,
+  updatePreferencesApi,
   type ChangePasswordInput,
   type LoginInput,
+  type ThemePreference,
   type User,
 } from './auth-api';
 import { AuthContext, type AuthStatus } from './auth-context';
@@ -23,6 +26,7 @@ export interface AuthProviderProps {
 
 export function AuthProvider({ children, skipInitialRefresh = false }: AuthProviderProps) {
   const queryClient = useQueryClient();
+  const { setPalette } = useTheme();
   const [user, setUser] = useState<User | null>(null);
   const [status, setStatus] = useState<AuthStatus>(
     skipInitialRefresh ? 'unauthenticated' : 'loading',
@@ -70,6 +74,7 @@ export function AuthProvider({ children, skipInitialRefresh = false }: AuthProvi
         const me = await getMeApi();
         if (!cancelled) {
           setUser(me);
+          setPalette(me.theme ?? 'CLASSIC');
           setForcedPasswordChange(me.mustChangePassword);
           setStatus('authenticated');
         }
@@ -87,21 +92,29 @@ export function AuthProvider({ children, skipInitialRefresh = false }: AuthProvi
     return () => {
       cancelled = true;
     };
-  }, [skipInitialRefresh]);
+  }, [skipInitialRefresh, setPalette]);
 
   const login = useCallback(async (input: LoginInput): Promise<User> => {
     const loggedInUser = await loginApi(input);
     setUser(loggedInUser);
+    setPalette(loggedInUser.theme ?? 'CLASSIC');
     setForcedPasswordChange(loggedInUser.mustChangePassword);
     setStatus('authenticated');
     return loggedInUser;
-  }, []);
+  }, [setPalette]);
 
   const changePassword = useCallback(async (input: ChangePasswordInput): Promise<void> => {
     await changePasswordApi(input);
     setForcedPasswordChange(false);
     setUser((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
   }, []);
+
+  const updatePreferences = useCallback(async (theme: ThemePreference): Promise<User> => {
+    const updatedUser = await updatePreferencesApi({ theme });
+    setUser(updatedUser);
+    setPalette(updatedUser.theme ?? theme);
+    return updatedUser;
+  }, [setPalette]);
 
   const logout = useCallback(async (): Promise<void> => {
     try {
@@ -125,6 +138,7 @@ export function AuthProvider({ children, skipInitialRefresh = false }: AuthProvi
         mustChangePassword,
         login,
         changePassword,
+        updatePreferences,
         logout,
       }}
     >

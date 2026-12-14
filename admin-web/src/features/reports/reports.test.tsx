@@ -12,6 +12,7 @@ const ADMIN_CONTEXT: AuthContextValue = {
     role: 'ADMIN',
     status: 'ACTIVE',
     mustChangePassword: false,
+    theme: 'CLASSIC',
     permissions: {
       viewCost: true,
       editItems: true,
@@ -27,6 +28,7 @@ const ADMIN_CONTEXT: AuthContextValue = {
   mustChangePassword: false,
   login: vi.fn(),
   changePassword: vi.fn(),
+  updatePreferences: vi.fn(),
   logout: vi.fn(),
 };
 

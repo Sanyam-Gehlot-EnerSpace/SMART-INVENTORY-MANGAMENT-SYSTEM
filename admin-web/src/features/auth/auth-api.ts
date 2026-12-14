@@ -2,6 +2,7 @@ import { apiRequest, clearAccessToken, setAccessToken } from '../../api/client';
 import type { components, operations } from '../../api/schema';
 
 export type User = components['schemas']['User'];
+export type ThemePreference = components['schemas']['ThemePreference'];
 
 export type LoginInput =
   NonNullable<operations['login']['requestBody']>['content']['application/json'];
@@ -11,6 +12,8 @@ export type MeResponse =
   operations['getMe']['responses']['200']['content']['application/json'];
 export type ChangePasswordInput =
   NonNullable<operations['changePassword']['requestBody']>['content']['application/json'];
+export type UpdatePreferencesInput =
+  NonNullable<operations['updateMyPreferences']['requestBody']>['content']['application/json'];
 
 export async function loginApi(input: LoginInput): Promise<User> {
   const response = await apiRequest<LoginResponse>('/auth/login', {
@@ -24,6 +27,16 @@ export async function loginApi(input: LoginInput): Promise<User> {
 
 export async function getMeApi(): Promise<User> {
   const response = await apiRequest<MeResponse>('/auth/me');
+  return response.data;
+}
+
+export async function updatePreferencesApi(
+  input: UpdatePreferencesInput,
+): Promise<User> {
+  const response = await apiRequest<MeResponse>('/auth/me/preferences', {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
   return response.data;
 }
 

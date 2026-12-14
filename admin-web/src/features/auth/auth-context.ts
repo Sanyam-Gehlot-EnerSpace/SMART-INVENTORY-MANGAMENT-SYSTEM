@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import type { ChangePasswordInput, LoginInput, User } from './auth-api';
+import type { ChangePasswordInput, LoginInput, ThemePreference, User } from './auth-api';
 
 export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
 
@@ -9,6 +9,7 @@ export interface AuthContextValue {
   mustChangePassword: boolean;
   login: (input: LoginInput) => Promise<User>;
   changePassword: (input: ChangePasswordInput) => Promise<void>;
+  updatePreferences: (theme: ThemePreference) => Promise<User>;
   logout: () => Promise<void>;
 }
 

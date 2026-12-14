@@ -95,6 +95,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/me/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update current authenticated user preferences */
+        patch: operations["updateMyPreferences"];
+        trace?: never;
+    };
     "/auth/change-password": {
         parameters: {
             query?: never;
@@ -914,6 +931,15 @@ export interface components {
          * @enum {string}
          */
         UserStatus: "ACTIVE" | "INACTIVE" | "BLOCKED" | "LOCKED";
+        /**
+         * @default CLASSIC
+         * @example CLASSIC
+         * @enum {string}
+         */
+        ThemePreference: "CLASSIC" | "OCEAN" | "TEAL" | "LAVENDER" | "SAND" | "SLATE";
+        UpdatePreferencesInput: {
+            theme: components["schemas"]["ThemePreference"];
+        };
         Permissions: {
             /** @example false */
             viewCost: boolean;
@@ -949,6 +975,7 @@ export interface components {
             status: components["schemas"]["UserStatus"];
             /** @example false */
             mustChangePassword: boolean;
+            theme: components["schemas"]["ThemePreference"];
             permissions: components["schemas"]["Permissions"];
             /**
              * @example [
@@ -1886,6 +1913,34 @@ export interface operations {
                     };
                 };
             };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    updateMyPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePreferencesInput"];
+            };
+        };
+        responses: {
+            /** @description Updated user profile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["User"];
+                    };
+                };
+            };
+            400: components["responses"]["ValidationError"];
             401: components["responses"]["UnauthorizedError"];
         };
     };

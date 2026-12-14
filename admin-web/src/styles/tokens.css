@@ -44,32 +44,33 @@
 
   --text-primary: #0F1424;
   --text-secondary: #5B6478;
-  --text-tertiary: #8F97A8;
+  --text-tertiary: #5C657A;
   --text-on-dark: #FFFFFF;
 
   /* Brand & Accent */
   --brand-500: #3B5BFF;
   --brand-400: #6C86FF;
   --brand-200: #C9D3FF;
-  --brand-100: #E3E8FF;
+  --brand-100: #EBF0FF;
+  --text-on-brand: #FFFFFF;
   --ink-900: #0B0F1A;
   --text-on-ink: #FFFFFF;
 
-  /* Semantic */
+  /* Semantic (invariant across palettes) */
   --healthy: #34C985;
   --healthy-bg: #E4F8EE;
   --warning: #FF9F43;
   --warning-bg: #FFF1E0;
   --critical: #FF5C8A;
   --critical-bg: #FFE6EE;
-  --info: #3B5BFF;
-  --info-bg: #E3E8FF;
+  --info: var(--brand-500);
+  --info-bg: var(--brand-100);
   --projected: #B7BDCC;
 
   /* Gradients */
   --grad-backdrop: linear-gradient(180deg, var(--bg-canvas-start) 0%, var(--bg-canvas-end) 100%);
-  --grad-bar-active: linear-gradient(180deg, #3B5BFF 0%, #8FA2FF 100%);
-  --grad-bar-soft: linear-gradient(180deg, #C9D3FF 0%, #EEF1FF 100%);
+  --grad-bar-active: linear-gradient(180deg, var(--brand-500) 0%, var(--brand-400) 100%);
+  --grad-bar-soft: linear-gradient(180deg, var(--brand-200) 0%, var(--bg-shell) 100%);
   --grad-hatch-pink-violet: linear-gradient(90deg, #FF5C8A, #8B5CF6);
 
   /* Elevation & Glass (DESIGN.md §4.5) */
@@ -98,13 +99,14 @@
 
   --text-primary: #F2F5FF;
   --text-secondary: #A7B0CF;
-  --text-tertiary: #7C87AD;
+  --text-tertiary: #98A3C4;
   --text-on-dark: #FFFFFF;
 
-  --brand-500: #6C86FF;
-  --brand-400: #8FA2FF;
-  --brand-200: rgba(108, 134, 255, 0.35);
-  --brand-100: rgba(108, 134, 255, 0.18);
+  --brand-500: #8AA0FF;
+  --brand-400: #ADC0FF;
+  --brand-200: rgba(138, 160, 255, 0.35);
+  --brand-100: rgba(138, 160, 255, 0.16);
+  --text-on-brand: #0B0F1A;
   --ink-900: #F2F5FF;
   --text-on-ink: #0B0F1A;
 
@@ -114,13 +116,147 @@
   --warning-bg: rgba(255, 159, 67, 0.16);
   --critical: #FF759C;
   --critical-bg: rgba(255, 92, 138, 0.16);
-  --info: #6C86FF;
-  --info-bg: rgba(108, 134, 255, 0.18);
+  --info: var(--brand-500);
+  --info-bg: var(--brand-100);
   --projected: #647094;
 
   --shadow-shell-val: 0 40px 80px -20px rgba(0, 0, 0, 0.6);
   --shadow-card-val: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.4);
   --shadow-float-val: 0 12px 32px -8px rgba(0, 0, 0, 0.55);
+}
+
+[data-theme-palette="OCEAN"] {
+  --bg-canvas-start: #EAF3FC;
+  --bg-canvas-end: #CFE4F8;
+  --bg-shell: #F4F9FE;
+  --bg-card: #FAFCFF;
+  --bg-card-raised: #FFFFFF;
+  --bg-muted: #E5EFF9;
+  --brand-500: #0B66C3;
+  --brand-400: #3B8BE0;
+  --brand-200: #BBD9F7;
+  --brand-100: #E7F0F9;
+}
+
+.dark[data-theme-palette="OCEAN"] {
+  --bg-canvas-start: #081626;
+  --bg-canvas-end: #102A45;
+  --bg-shell: #0E2036;
+  --bg-card: #142B47;
+  --bg-card-raised: #1B3759;
+  --bg-muted: #204066;
+  --brand-500: #66B2FF;
+  --brand-400: #94CAFF;
+  --brand-200: rgba(102, 178, 255, 0.35);
+  --brand-100: rgba(102, 178, 255, 0.16);
+}
+
+[data-theme-palette="TEAL"] {
+  --bg-canvas-start: #E8F6F4;
+  --bg-canvas-end: #CBEAE5;
+  --bg-shell: #F2FAF9;
+  --bg-card: #F9FDFC;
+  --bg-card-raised: #FFFFFF;
+  --bg-muted: #E3F2EF;
+  --brand-500: #0F766E;
+  --brand-400: #259B91;
+  --brand-200: #B4E3DE;
+  --brand-100: #E7F1F0;
+}
+
+.dark[data-theme-palette="TEAL"] {
+  --bg-canvas-start: #071B1A;
+  --bg-canvas-end: #0F3331;
+  --bg-shell: #0C2625;
+  --bg-card: #123331;
+  --bg-card-raised: #18423F;
+  --bg-muted: #1E4F4B;
+  --brand-500: #4FD1C5;
+  --brand-400: #81E6D9;
+  --brand-200: rgba(79, 209, 197, 0.35);
+  --brand-100: rgba(79, 209, 197, 0.16);
+}
+
+[data-theme-palette="LAVENDER"] {
+  --bg-canvas-start: #F1EDFC;
+  --bg-canvas-end: #DDD3F8;
+  --bg-shell: #F6F4FD;
+  --bg-card: #FBF9FF;
+  --bg-card-raised: #FFFFFF;
+  --bg-muted: #EDE7FA;
+  --brand-500: #6D28D9;
+  --brand-400: #8B5CF6;
+  --brand-200: #D5C4FB;
+  --brand-100: #F0EAFB;
+}
+
+.dark[data-theme-palette="LAVENDER"] {
+  --bg-canvas-start: #140E26;
+  --bg-canvas-end: #261B47;
+  --bg-shell: #1C1536;
+  --bg-card: #241B42;
+  --bg-card-raised: #2D2352;
+  --bg-muted: #362A61;
+  --brand-500: #B794F4;
+  --brand-400: #D6BCFA;
+  --brand-200: rgba(183, 148, 244, 0.35);
+  --brand-100: rgba(183, 148, 244, 0.16);
+}
+
+[data-theme-palette="SAND"] {
+  --bg-canvas-start: #FAF3EA;
+  --bg-canvas-end: #F0E0CB;
+  --bg-shell: #FCF8F2;
+  --bg-card: #FFFDF9;
+  --bg-card-raised: #FFFFFF;
+  --bg-muted: #F3EAD9;
+  --brand-500: #8A5A2B;
+  --brand-400: #B07943;
+  --brand-200: #E7CEB5;
+  --brand-100: #F3EEEA;
+}
+
+.dark[data-theme-palette="SAND"] {
+  --bg-canvas-start: #1B140E;
+  --bg-canvas-end: #302419;
+  --bg-shell: #231A12;
+  --bg-card: #2C2118;
+  --bg-card-raised: #382A1F;
+  --bg-muted: #443326;
+  --text-secondary: #D4C5B4;
+  --text-tertiary: #AEA090;
+  --brand-500: #E0A96D;
+  --brand-400: #ECC294;
+  --brand-200: rgba(224, 169, 109, 0.35);
+  --brand-100: rgba(224, 169, 109, 0.16);
+}
+
+[data-theme-palette="SLATE"] {
+  --bg-canvas-start: #EEF1F5;
+  --bg-canvas-end: #D9E0E9;
+  --bg-shell: #F5F7FA;
+  --bg-card: #FAFBFD;
+  --bg-card-raised: #FFFFFF;
+  --bg-muted: #E6EBF1;
+  --brand-500: #334155;
+  --brand-400: #52637A;
+  --brand-200: #CBD5E1;
+  --brand-100: #EBECEE;
+}
+
+.dark[data-theme-palette="SLATE"] {
+  --bg-canvas-start: #0F141C;
+  --bg-canvas-end: #1E293B;
+  --bg-shell: #161D28;
+  --bg-card: #1E2736;
+  --bg-card-raised: #273244;
+  --bg-muted: #313E54;
+  --text-secondary: #B0BCCB;
+  --text-tertiary: #96A3B5;
+  --brand-500: #94A3B8;
+  --brand-400: #CBD5E1;
+  --brand-200: rgba(148, 163, 184, 0.35);
+  --brand-100: rgba(148, 163, 184, 0.16);
 }
 
 @layer base {

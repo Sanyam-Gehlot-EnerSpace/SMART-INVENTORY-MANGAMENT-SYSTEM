@@ -13,6 +13,7 @@ const MOCK_USER: User = {
   role: 'ADMIN',
   status: 'ACTIVE',
   mustChangePassword: false,
+  theme: 'CLASSIC',
   permissions: {
     viewCost: true,
     editItems: true,
