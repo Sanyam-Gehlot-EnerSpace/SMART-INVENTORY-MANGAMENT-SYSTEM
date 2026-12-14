@@ -12,13 +12,14 @@ import {
 import type { Item } from '../inventory/inventory-api';
 import { useBins, type Location } from '../warehouses';
 import {
+  usePostBinMove,
   usePostStockAdjustment,
   usePostStockIn,
   usePostStockOut,
   type StockOutInput,
 } from './movements-api';
 
-export type StockOperationMode = 'in' | 'out' | 'adjust';
+export type StockOperationMode = 'in' | 'out' | 'adjust' | 'bin-move';
 
 const PURPOSES: Array<StockOutInput['purpose']> = ['SALE', 'INTERNAL', 'SAMPLE', 'OTHER'];
 
@@ -37,6 +38,8 @@ export function StockOperationSheet({
   const [locationId, setLocationId] = useState(locations[0]?.id ?? '');
   const [itemId, setItemId] = useState(items[0]?.id ?? '');
   const [binId, setBinId] = useState('');
+  const [fromBinId, setFromBinId] = useState('');
+  const [toBinId, setToBinId] = useState('');
   const [qty, setQty] = useState('1');
   const [qtyDelta, setQtyDelta] = useState('-1');
   const [purpose, setPurpose] = useState<StockOutInput['purpose']>('SALE');
@@ -49,6 +52,8 @@ export function StockOperationSheet({
     locationId,
     itemId,
     binId,
+    fromBinId,
+    toBinId,
     qty,
     qtyDelta,
     purpose,
@@ -61,6 +66,7 @@ export function StockOperationSheet({
   const postStockIn = usePostStockIn();
   const postStockOut = usePostStockOut();
   const postAdjustment = usePostStockAdjustment();
+  const postBinMove = usePostBinMove();
 
   const handleModeChange = (next: StockOperationMode) => {
     setMode(next);
@@ -99,6 +105,10 @@ export function StockOperationSheet({
           setFormError('Quantity must be greater than 0.');
           return;
         }
+        if (purpose === 'OTHER' && !reasonCode.trim()) {
+          setFormError('Reason code is required when purpose is OTHER.');
+          return;
+        }
         await postStockOut.mutateAsync({
           input: {
             locationId,
@@ -106,6 +116,26 @@ export function StockOperationSheet({
             purpose,
             reasonCode: reasonCode.trim() || undefined,
             note: note.trim() || undefined,
+          },
+          idempotencyKey,
+        });
+      } else if (mode === 'bin-move') {
+        const parsed = Number(qty);
+        if (!Number.isFinite(parsed) || parsed <= 0) {
+          setFormError('Quantity must be greater than 0.');
+          return;
+        }
+        if (!fromBinId || !toBinId || fromBinId === toBinId) {
+          setFormError('Select two different bins for a bin move.');
+          return;
+        }
+        await postBinMove.mutateAsync({
+          input: {
+            locationId,
+            itemId,
+            fromBinId,
+            toBinId,
+            qty: parsed,
           },
           idempotencyKey,
         });
@@ -145,26 +175,30 @@ export function StockOperationSheet({
   };
 
   const isSubmitting =
-    postStockIn.isPending || postStockOut.isPending || postAdjustment.isPending;
+    postStockIn.isPending ||
+    postStockOut.isPending ||
+    postAdjustment.isPending ||
+    postBinMove.isPending;
 
   return (
     <div className="space-y-5">
       <DialogHeader
         title="Post Stock Operation"
-        description="Record inbound receipts, outbound issues, or direct adjustments."
+        description="Record inbound receipts, outbound issues, bin moves, or direct adjustments."
       />
 
       {/* Mode Selector Pills */}
       <div
         role="tablist"
         aria-label="Stock operation type"
-        className="inline-flex rounded-[var(--radius-pill)] bg-[var(--bg-muted)] p-1"
+        className="inline-flex flex-wrap rounded-[var(--radius-pill)] bg-[var(--bg-muted)] p-1"
       >
         {(
           [
             ['in', 'Stock In'],
             ['out', 'Stock Out'],
             ['adjust', 'Direct Adjust'],
+            ['bin-move', 'Bin Move'],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -204,6 +238,8 @@ export function StockOperationSheet({
                 onChange={(e) => {
                   setLocationId(e.target.value);
                   setBinId('');
+                  setFromBinId('');
+                  setToBinId('');
                 }}
               >
                 <option value="">Select location...</option>
@@ -216,24 +252,66 @@ export function StockOperationSheet({
             )}
           </FormField>
 
-          <FormField label="Bin (optional)">
-            {({ id }) => (
-              <Select
-                id={id}
-                value={binId}
-                disabled={!locationId}
-                onChange={(e) => setBinId(e.target.value)}
-              >
-                <option value="">Default / None</option>
-                {(binsData?.data ?? []).map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.code}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </FormField>
+          {mode !== 'bin-move' && (
+            <FormField label="Bin (optional)">
+              {({ id }) => (
+                <Select
+                  id={id}
+                  value={binId}
+                  disabled={!locationId}
+                  onChange={(e) => setBinId(e.target.value)}
+                >
+                  <option value="">Default / None</option>
+                  {(binsData?.data ?? []).map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.code}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </FormField>
+          )}
         </div>
+
+        {mode === 'bin-move' && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField label="From Bin" required>
+              {({ id }) => (
+                <Select
+                  id={id}
+                  value={fromBinId}
+                  disabled={!locationId}
+                  onChange={(e) => setFromBinId(e.target.value)}
+                >
+                  <option value="">Select source bin...</option>
+                  {(binsData?.data ?? []).map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.code}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </FormField>
+
+            <FormField label="To Bin" required>
+              {({ id }) => (
+                <Select
+                  id={id}
+                  value={toBinId}
+                  disabled={!locationId}
+                  onChange={(e) => setToBinId(e.target.value)}
+                >
+                  <option value="">Select destination bin...</option>
+                  {(binsData?.data ?? []).map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.code}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </FormField>
+          </div>
+        )}
 
         <FormField label="Item" required>
           {({ id }) => (
@@ -314,7 +392,10 @@ export function StockOperationSheet({
         )}
 
         {mode === 'out' && (
-          <FormField label="Reason Code (optional)">
+          <FormField
+            label={purpose === 'OTHER' ? 'Reason Code' : 'Reason Code (optional)'}
+            required={purpose === 'OTHER'}
+          >
             {({ id }) => (
               <Input
                 id={id}
@@ -327,16 +408,18 @@ export function StockOperationSheet({
           </FormField>
         )}
 
-        <FormField label="Note (optional)">
-          {({ id }) => (
-            <Input
-              id={id}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Reference or batch details..."
-            />
-          )}
-        </FormField>
+        {mode !== 'bin-move' && (
+          <FormField label="Note (optional)">
+            {({ id }) => (
+              <Input
+                id={id}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Reference or batch details..."
+              />
+            )}
+          </FormField>
+        )}
 
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="ghost" onClick={onClose}>
@@ -347,7 +430,9 @@ export function StockOperationSheet({
               ? 'Post Stock In'
               : mode === 'out'
                 ? 'Post Stock Out'
-                : 'Post Adjustment'}
+                : mode === 'bin-move'
+                  ? 'Post Bin Move'
+                  : 'Post Adjustment'}
           </Button>
         </div>
       </form>

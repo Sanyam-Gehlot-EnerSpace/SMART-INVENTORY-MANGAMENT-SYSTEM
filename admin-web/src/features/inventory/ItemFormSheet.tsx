@@ -20,19 +20,30 @@ import {
   type ReorderRule,
 } from './inventory-api';
 
+export interface ItemPrefill {
+  name: string;
+  categoryId: string;
+  unitId: string;
+  barcode?: string;
+}
+
 export function ItemFormSheet({
   item,
+  prefill,
   categories,
   brands,
   units,
   locations,
+  onCreated,
   onClose,
 }: {
   item: Item | null;
+  prefill?: ItemPrefill;
   categories: Category[];
   brands: Brand[];
   units: Unit[];
   locations: Location[];
+  onCreated?: (created: Item) => void | Promise<void>;
   onClose: () => void;
 }) {
   const { user } = useAuth();
@@ -45,11 +56,15 @@ export function ItemFormSheet({
   const postOpeningStock = usePostOpeningStock();
 
   const [sku, setSku] = useState(item?.sku ?? '');
-  const [name, setName] = useState(item?.name ?? '');
-  const [barcode, setBarcode] = useState(item?.barcode ?? '');
-  const [categoryId, setCategoryId] = useState(item?.categoryId ?? categories[0]?.id ?? '');
+  const [name, setName] = useState(item?.name ?? prefill?.name ?? '');
+  const [barcode, setBarcode] = useState(item?.barcode ?? prefill?.barcode ?? '');
+  const [categoryId, setCategoryId] = useState(
+    item?.categoryId ?? prefill?.categoryId ?? categories[0]?.id ?? '',
+  );
   const [brandId, setBrandId] = useState(item?.brandId ?? '');
-  const [unitId, setUnitId] = useState(item?.unitId ?? units[0]?.id ?? '');
+  const [unitId, setUnitId] = useState(
+    item?.unitId ?? prefill?.unitId ?? units[0]?.id ?? '',
+  );
   const [costPrice, setCostPrice] = useState(item?.costPrice ?? '');
   const [sellingPrice, setSellingPrice] = useState(item?.sellingPrice ?? '');
 
@@ -105,7 +120,7 @@ export function ItemFormSheet({
     }
 
     try {
-      let savedItemId = item?.id;
+      let savedItem: Item | undefined = item ?? undefined;
       if (item) {
         const res = await updateItem.mutateAsync({
           id: item.id,
@@ -120,7 +135,7 @@ export function ItemFormSheet({
             sellingPrice: sellingPrice.trim() ? sellingPrice.trim() : undefined,
           },
         });
-        savedItemId = res.data.id;
+        savedItem = res.data;
       } else {
         const res = await createItem.mutateAsync({
           sku: sku.trim(),
@@ -132,9 +147,10 @@ export function ItemFormSheet({
           costPrice: canViewCost && costPrice.trim() ? costPrice.trim() : undefined,
           sellingPrice: sellingPrice.trim() ? sellingPrice.trim() : undefined,
         });
-        savedItemId = res.data.id;
+        savedItem = res.data;
       }
 
+      const savedItemId = savedItem?.id;
       if (savedItemId && isAdmin && rules.length > 0) {
         await setReorderRules.mutateAsync({ id: savedItemId, rules });
       }
@@ -152,6 +168,10 @@ export function ItemFormSheet({
           idempotencyKey: getOpeningKey(),
         });
         resetOpeningKey();
+      }
+
+      if (!item && savedItem && onCreated) {
+        await onCreated(savedItem);
       }
 
       onClose();

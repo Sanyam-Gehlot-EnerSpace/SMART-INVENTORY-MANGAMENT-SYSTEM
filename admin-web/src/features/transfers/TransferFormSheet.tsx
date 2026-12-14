@@ -10,7 +10,7 @@ import {
   Select,
 } from '../../components/ui';
 import type { Item } from '../inventory/inventory-api';
-import type { Location } from '../warehouses';
+import { useLocations, type Location } from '../warehouses';
 import { useCreateTransfer } from './transfers-api';
 
 export function TransferFormSheet({
@@ -23,10 +23,16 @@ export function TransferFormSheet({
   onClose: () => void;
 }) {
   const createTransfer = useCreateTransfer();
+  const { data: destinationData } = useLocations(undefined, 'destination');
+  const destinationLocations = destinationData?.data?.length
+    ? destinationData.data
+    : locations;
 
   const [fromLocationId, setFromLocationId] = useState(locations[0]?.id ?? '');
   const [toLocationId, setToLocationId] = useState(
-    locations[1]?.id ?? locations[0]?.id ?? '',
+    destinationLocations.find((l) => l.id !== locations[0]?.id)?.id ??
+      destinationLocations[0]?.id ??
+      '',
   );
   const [lines, setLines] = useState<Array<{ itemId: string; qty: number }>>([
     { itemId: items[0]?.id ?? '', qty: 1 },
@@ -128,7 +134,7 @@ export function TransferFormSheet({
                 onChange={(e) => setToLocationId(e.target.value)}
               >
                 <option value="">Select destination...</option>
-                {locations.map((l) => (
+                {destinationLocations.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.name}
                   </option>

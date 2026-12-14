@@ -1,16 +1,24 @@
 import { useState } from 'react';
-import { Check, CornerUpLeft, X } from 'lucide-react';
+import { Check, CornerUpLeft, Plus, X } from 'lucide-react';
 import { useIdempotencyKey } from '../../api/use-idempotency-key';
 import { isApiError } from '../../api/errors';
 import {
   Badge,
   Button,
+  Dialog,
   DialogHeader,
   FormField,
   Input,
+  SheetContent,
   type BadgeVariant,
 } from '../../components/ui';
-import type { Location } from '../warehouses';
+import { ItemFormSheet } from '../inventory/ItemFormSheet';
+import {
+  useBrands,
+  useCategories,
+  useUnits,
+  type Location,
+} from '../warehouses';
 import {
   useDecideRequest,
   type ApprovalRequest,
@@ -42,9 +50,20 @@ export function ApprovalDetailSheet({
   );
   const [comment, setComment] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [createItemOpen, setCreateItemOpen] = useState(false);
+
+  const { data: categoriesData } = useCategories();
+  const { data: brandsData } = useBrands();
+  const { data: unitsData } = useUnits();
+
   const { getKey, markServerRejected, resetKey } = useIdempotencyKey(
     JSON.stringify({ id: request.id, qtyDelta, comment }),
   );
+
+  const isRemovalRequest =
+    request.type === 'DAMAGE' ||
+    request.type === 'EXPIRED' ||
+    request.type === 'WRITE_OFF';
 
   const locationName =
     locations.find((l) => l.id === request.locationId)?.name ?? request.locationId;
@@ -52,9 +71,18 @@ export function ApprovalDetailSheet({
   const handleDecision = async (decision: DecideRequestInput['decision']) => {
     setFormError(null);
 
+    if ((decision === 'REJECT' || decision === 'SEND_BACK') && !comment.trim()) {
+      setFormError('A comment is required when rejecting or sending back a request.');
+      return;
+    }
+
     const parsedQty = qtyDelta.trim() !== '' ? Number(qtyDelta) : undefined;
     if (parsedQty !== undefined && !Number.isFinite(parsedQty)) {
-      setFormError('Quantity delta must be a valid number.');
+      setFormError('Quantity must be a valid number.');
+      return;
+    }
+    if (isRemovalRequest && parsedQty !== undefined && parsedQty <= 0) {
+      setFormError('Removal quantity must be positive.');
       return;
     }
 
@@ -114,9 +142,11 @@ export function ApprovalDetailSheet({
             {new Date(request.createdAt).toLocaleString()}
           </dd>
         </div>
-        {request.qtyDelta !== undefined && (
+        {request.qtyDelta !== undefined && request.type !== 'NEW_ITEM' && (
           <div>
-            <dt className="text-xs text-[var(--text-tertiary)]">Requested Delta</dt>
+            <dt className="text-xs text-[var(--text-tertiary)]">
+              {isRemovalRequest ? 'Requested Removal Qty' : 'Requested Delta'}
+            </dt>
             <dd className="mt-0.5 font-mono font-medium">{request.qtyDelta}</dd>
           </div>
         )}
@@ -178,10 +208,31 @@ export function ApprovalDetailSheet({
             Review & Decide
           </p>
 
-          {request.qtyDelta !== undefined && (
+          {request.type === 'NEW_ITEM' && request.newItem && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              showArrow
+              onClick={() => setCreateItemOpen(true)}
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Create Item & Approve
+            </Button>
+          )}
+
+          {request.qtyDelta !== undefined && request.type !== 'NEW_ITEM' && (
             <FormField
-              label="Approved Quantity Delta"
-              hint="Adjust quantity before approving if needed"
+              label={
+                isRemovalRequest
+                  ? 'Approved Removal Quantity'
+                  : 'Approved Quantity Delta'
+              }
+              hint={
+                isRemovalRequest
+                  ? 'Positive quantity to write off / remove'
+                  : 'Signed adjustment difference'
+              }
             >
               {({ id }) => (
                 <Input
@@ -196,7 +247,10 @@ export function ApprovalDetailSheet({
             </FormField>
           )}
 
-          <FormField label="Comment">
+          <FormField
+            label="Comment"
+            hint="Required when rejecting or sending back"
+          >
             {({ id }) => (
               <Input
                 id={id}
@@ -237,6 +291,36 @@ export function ApprovalDetailSheet({
             </Button>
           </div>
         </div>
+      )}
+
+      {request.type === 'NEW_ITEM' && request.newItem && (
+        <Dialog open={createItemOpen} onOpenChange={setCreateItemOpen}>
+          <SheetContent className="max-w-xl">
+            {createItemOpen && (
+              <ItemFormSheet
+                item={null}
+                prefill={request.newItem}
+                categories={categoriesData?.data ?? []}
+                brands={brandsData?.data ?? []}
+                units={unitsData?.data ?? []}
+                locations={locations}
+                onCreated={async (created) => {
+                  await decideRequest.mutateAsync({
+                    id: request.id,
+                    input: {
+                      decision: 'APPROVE',
+                      comment: `Created item ${created.sku}`,
+                    },
+                    idempotencyKey: getKey(),
+                  });
+                  resetKey();
+                  onClose();
+                }}
+                onClose={() => setCreateItemOpen(false)}
+              />
+            )}
+          </SheetContent>
+        </Dialog>
       )}
     </div>
   );

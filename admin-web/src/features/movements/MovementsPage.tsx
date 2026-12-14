@@ -19,6 +19,7 @@ import {
   ErrorState,
   FormField,
   Input,
+  Pagination,
   Select,
   SheetContent,
   Skeleton,
@@ -88,6 +89,7 @@ export function MovementsPage() {
   const [search, setSearch] = useState('');
   const [locationId, setLocationId] = useState('');
   const [type, setType] = useState<MovementType | ''>('');
+  const [page, setPage] = useState(1);
 
   const [operationMode, setOperationMode] = useState<StockOperationMode | null>(null);
   const [reversing, setReversing] = useState<Movement | null>(null);
@@ -101,6 +103,7 @@ export function MovementsPage() {
     q: search || undefined,
     locationId: locationId || undefined,
     type,
+    page,
   });
   const reverseMovement = useReverseMovement();
   const { data: locationsData } = useLocations();
@@ -305,6 +308,15 @@ export function MovementsPage() {
             </section>
           ))}
         </div>
+      )}
+
+      {movementsQuery.data?.meta && (
+        <Pagination
+          page={movementsQuery.data.meta.page}
+          limit={movementsQuery.data.meta.limit}
+          total={movementsQuery.data.meta.total}
+          onPageChange={setPage}
+        />
       )}
 
       {/* Stock In / Out / Adjust Sheet */}
