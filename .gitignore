@@ -1,0 +1,13 @@
+node_modules/
+dist/
+build/
+coverage/
+.env
+.env.local
+env.json
+.dart_tool/
+*.g.dart
+*.freezed.dart
+.DS_Store
+Thumbs.db
+uploads/
