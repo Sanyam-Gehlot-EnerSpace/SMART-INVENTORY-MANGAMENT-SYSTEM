@@ -356,6 +356,9 @@ export function ItemFormSheet({
                 <img
                   src={imageUrl}
                   alt="Item preview"
+                  width={40}
+                  height={40}
+                  loading="lazy"
                   className="h-10 w-10 rounded-[var(--radius-bar)] object-cover border border-[var(--border-hairline)]"
                 />
               )}

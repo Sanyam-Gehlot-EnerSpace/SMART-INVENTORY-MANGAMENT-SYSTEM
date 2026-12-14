@@ -163,6 +163,9 @@ export function ItemDetailSheet({
               <img
                 src={item.imageUrl}
                 alt={item.name}
+                width={640}
+                height={176}
+                loading="lazy"
                 className="h-44 w-full object-cover"
               />
             </div>
