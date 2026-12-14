@@ -42,4 +42,13 @@ describe('useIdempotencyKey', () => {
     const k2 = result.current.getKey();
     expect(k2).not.toBe(k1);
   });
+
+  it('rotates key when actionSuffix (e.g. APPROVE -> REJECT) changes after rejection', () => {
+    const { result } = renderHook(() => useIdempotencyKey('req-1:comment'));
+    const approveKey = result.current.getKey('APPROVE');
+    result.current.markServerRejected('APPROVE');
+    expect(result.current.getKey('APPROVE')).toBe(approveKey);
+    const rejectKey = result.current.getKey('REJECT');
+    expect(rejectKey).not.toBe(approveKey);
+  });
 });

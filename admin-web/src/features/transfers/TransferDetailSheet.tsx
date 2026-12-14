@@ -70,13 +70,13 @@ export function TransferDetailSheet({
       await decideTransfer.mutateAsync({
         id: transfer.id,
         input: { decision, comment: comment.trim() || undefined },
-        idempotencyKey: decisionKey.getKey(),
+        idempotencyKey: decisionKey.getKey(decision),
       });
       decisionKey.resetKey();
       onClose();
     } catch (err) {
       if (isApiError(err)) {
-        decisionKey.markServerRejected();
+        decisionKey.markServerRejected(decision);
         setActionError(err.message);
       } else {
         setActionError('Unable to decide transfer. You can safely retry.');

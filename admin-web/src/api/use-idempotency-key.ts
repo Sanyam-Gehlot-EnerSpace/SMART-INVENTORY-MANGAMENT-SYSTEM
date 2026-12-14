@@ -11,20 +11,31 @@ export function useIdempotencyKey(payloadSignature: string) {
   const keyRef = useRef<string>(createIdempotencyKey());
   const rejectedSignatureRef = useRef<string | null>(null);
 
-  const getKey = useCallback((): string => {
-    if (
-      rejectedSignatureRef.current !== null &&
-      rejectedSignatureRef.current !== payloadSignature
-    ) {
-      keyRef.current = createIdempotencyKey();
-      rejectedSignatureRef.current = null;
-    }
-    return keyRef.current;
-  }, [payloadSignature]);
+  const getKey = useCallback(
+    (actionSuffix = ''): string => {
+      const effectiveSignature = actionSuffix
+        ? `${payloadSignature}::${actionSuffix}`
+        : payloadSignature;
+      if (
+        rejectedSignatureRef.current !== null &&
+        rejectedSignatureRef.current !== effectiveSignature
+      ) {
+        keyRef.current = createIdempotencyKey();
+        rejectedSignatureRef.current = null;
+      }
+      return keyRef.current;
+    },
+    [payloadSignature],
+  );
 
-  const markServerRejected = useCallback(() => {
-    rejectedSignatureRef.current = payloadSignature;
-  }, [payloadSignature]);
+  const markServerRejected = useCallback(
+    (actionSuffix = '') => {
+      rejectedSignatureRef.current = actionSuffix
+        ? `${payloadSignature}::${actionSuffix}`
+        : payloadSignature;
+    },
+    [payloadSignature],
+  );
 
   const resetKey = useCallback(() => {
     keyRef.current = createIdempotencyKey();

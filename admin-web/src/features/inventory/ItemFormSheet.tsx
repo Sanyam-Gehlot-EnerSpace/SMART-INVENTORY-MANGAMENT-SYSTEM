@@ -78,6 +78,8 @@ export function ItemFormSheet({
   const [openingLocationId, setOpeningLocationId] = useState('');
   const [openingBinId, setOpeningBinId] = useState('');
   const [openingQty, setOpeningQty] = useState('');
+  const [persistedItem, setPersistedItem] = useState<Item | null>(item);
+  const [rulesSaved, setRulesSaved] = useState(false);
   const {
     getKey: getOpeningKey,
     markServerRejected: markOpeningRejected,
@@ -123,10 +125,10 @@ export function ItemFormSheet({
     }
 
     try {
-      let savedItem: Item | undefined = item ?? undefined;
-      if (item) {
+      let savedItem: Item | undefined = persistedItem ?? undefined;
+      if (persistedItem) {
         const res = await updateItem.mutateAsync({
-          id: item.id,
+          id: persistedItem.id,
           input: {
             sku: sku.trim(),
             name: name.trim(),
@@ -140,6 +142,7 @@ export function ItemFormSheet({
           },
         });
         savedItem = res.data;
+        setPersistedItem(res.data);
       } else {
         const res = await createItem.mutateAsync({
           sku: sku.trim(),
@@ -153,11 +156,13 @@ export function ItemFormSheet({
           sellingPrice: sellingPrice.trim() ? sellingPrice.trim() : undefined,
         });
         savedItem = res.data;
+        setPersistedItem(res.data);
       }
 
       const savedItemId = savedItem?.id;
-      if (savedItemId && isAdmin && rules.length > 0) {
+      if (savedItemId && isAdmin && rules.length > 0 && !rulesSaved) {
         await setReorderRules.mutateAsync({ id: savedItemId, rules });
+        setRulesSaved(true);
       }
 
       if (!item && savedItemId && isAdmin && openingLocationId && parsedOpeningQty > 0) {

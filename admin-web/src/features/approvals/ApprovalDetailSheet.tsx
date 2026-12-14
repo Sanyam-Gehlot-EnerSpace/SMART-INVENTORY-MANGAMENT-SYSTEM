@@ -94,13 +94,13 @@ export function ApprovalDetailSheet({
           qtyDelta: decision === 'APPROVE' ? parsedQty : undefined,
           comment: comment.trim() || undefined,
         },
-        idempotencyKey: getKey(),
+        idempotencyKey: getKey(decision),
       });
       resetKey();
       onClose();
     } catch (err) {
       if (isApiError(err)) {
-        markServerRejected();
+        markServerRejected(decision);
         setFormError(err.message);
       } else {
         setFormError('Unable to submit decision. You can safely retry.');
