@@ -52,6 +52,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
 
   late String _type;
   Item? _item;
+  String? _existingItemId;
   num _qty = 1;
   bool _isPositiveAdjustment = false;
   String? _selectedReasonCode;
@@ -157,9 +158,20 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
 
       if (_isResubmit) {
         final existing = await reqRepo.getRequest(widget.requestId!);
+        Item? loadedItem;
+        if (existing.itemId != null && existing.type != 'NEW_ITEM') {
+          try {
+            loadedItem = await itemsRepo.getItem(existing.itemId!);
+          } catch (_) {}
+        }
         if (!mounted) return;
         setState(() {
           _type = existing.type;
+          _existingItemId = existing.itemId;
+          if (loadedItem != null) {
+            _item = loadedItem;
+            _skuController.text = loadedItem.sku;
+          }
           _selectedReasonCode = existing.reasonCode;
           _noteController.text = existing.note ?? '';
           _photoUrls
@@ -240,7 +252,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
         return;
       }
     } else {
-      if (_item == null && !_isResubmit) {
+      if (_item == null && _existingItemId == null) {
         setState(() => _errorMessage = 'Select an item by SKU or barcode.');
         return;
       }
@@ -253,9 +265,12 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
       }
     }
 
-    final signedDelta = _type == 'ADJUSTMENT'
-        ? (_isPositiveAdjustment ? _qty : -_qty)
-        : -_qty;
+    // R2: DAMAGE, EXPIRED, and WRITE_OFF take positive qtyDelta; ADJUSTMENT is signed.
+    final num? requestQtyDelta = switch (_type) {
+      'NEW_ITEM' => null,
+      'ADJUSTMENT' => _isPositiveAdjustment ? _qty : -_qty,
+      _ => _qty,
+    };
 
     final user = ref.read(authControllerProvider).user;
     final directAdjust = !_isResubmit &&
@@ -278,13 +293,15 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
 
     try {
       final repo = ref.read(requestsRepositoryProvider);
+      final resolvedItemId =
+          _type == 'NEW_ITEM' ? null : (_item?.id ?? _existingItemId);
       if (_isResubmit) {
         await repo.resubmitRequest(
           widget.requestId!,
           type: _type,
           locationId: location.id,
-          itemId: _item?.id,
-          qtyDelta: _type == 'NEW_ITEM' ? null : signedDelta,
+          itemId: resolvedItemId,
+          qtyDelta: requestQtyDelta,
           reasonCode: _selectedReasonCode,
           note: _noteController.text,
           photoUrls: _photoUrls,
@@ -301,7 +318,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
         await repo.postDirectAdjustment(
           locationId: location.id,
           itemId: _item!.id,
-          qtyDelta: signedDelta,
+          qtyDelta: requestQtyDelta!,
           reasonCode: _selectedReasonCode!,
           note: _noteController.text,
           idempotencyKey: _pendingIdempotencyKey!,
@@ -310,8 +327,8 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
         await repo.createRequest(
           type: _type,
           locationId: location.id,
-          itemId: _type == 'NEW_ITEM' ? null : _item?.id,
-          qtyDelta: _type == 'NEW_ITEM' ? null : signedDelta,
+          itemId: resolvedItemId,
+          qtyDelta: requestQtyDelta,
           reasonCode: _selectedReasonCode,
           note: _noteController.text,
           photoUrls: _photoUrls,

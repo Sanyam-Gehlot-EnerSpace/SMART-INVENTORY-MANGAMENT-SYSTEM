@@ -27,6 +27,8 @@ import 'package:staff_app/features/transfer/data/transfer_repository.dart';
 import 'package:staff_app/features/transfer/domain/transfer.dart';
 import 'package:staff_app/features/transfer/presentation/bin_move_screen.dart';
 import 'package:staff_app/features/transfer/presentation/transfer_receive_screen.dart';
+import 'package:staff_app/features/transfer/presentation/transfer_send_screen.dart';
+import 'package:staff_app/shared/widgets/widgets.dart';
 
 class _MockAuthRepository extends Mock implements AuthRepository {}
 
@@ -395,6 +397,92 @@ void main() {
     verify(
       () => mockTransfer.receiveTransfer(
         transferId: 'trf-1',
+        lines: any(named: 'lines'),
+        idempotencyKey: any(named: 'idempotencyKey'),
+      ),
+    ).called(1);
+    undo.dispose();
+  });
+
+  testWidgets(
+      'TransferSendScreen loads destination locations via purpose=destination (R1)',
+      (tester) async {
+    final mockItems = _MockItemsRepository();
+    final mockTransfer = _MockTransferRepository();
+    final undo = UndoSendService(
+      delay: const Duration(seconds: 10),
+      observeLifecycle: false,
+    );
+    const destLoc = Location(
+      id: 'loc-2',
+      name: 'Branch Store',
+      code: 'BR-01',
+      type: LocationType.store,
+      active: true,
+      allowNegative: false,
+    );
+
+    when(() => mockTransfer.listDestinationLocations())
+        .thenAnswer((_) async => const [_loc1, destLoc]);
+    when(() => mockItems.lookupByCode('SKU-001'))
+        .thenAnswer((_) async => _lookup);
+    when(
+      () => mockTransfer.createTransfer(
+        fromLocationId: 'loc-1',
+        toLocationId: 'loc-2',
+        lines: any(named: 'lines'),
+        idempotencyKey: any(named: 'idempotencyKey'),
+      ),
+    ).thenAnswer(
+      (_) async => Transfer(
+        id: 'trf-2',
+        number: 'TRF-2026-0002',
+        fromLocationId: 'loc-1',
+        toLocationId: 'loc-2',
+        status: TransferStatus.inTransit,
+        lines: const [],
+        createdByName: 'Sanyam Gehlot',
+        createdAt: DateTime(2026, 12, 14),
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_MockAuthRepository()),
+          tokenStorageProvider.overrideWithValue(_MockTokenStorage()),
+          authControllerProvider.overrideWith(_TestAuthController.new),
+          itemsRepositoryProvider.overrideWithValue(mockItems),
+          transferRepositoryProvider.overrideWithValue(mockTransfer),
+          undoSendServiceProvider.overrideWithValue(undo),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const TransferSendScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Branch Store (BR-01)').last);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, 'SKU-001');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+
+    final sendBtn = find.widgetWithText(PillButton, 'Send Transfer');
+    await tester.ensureVisible(sendBtn);
+    await tester.tap(sendBtn);
+    await tester.pump();
+    await undo.flushNow();
+
+    verify(
+      () => mockTransfer.createTransfer(
+        fromLocationId: 'loc-1',
+        toLocationId: 'loc-2',
         lines: any(named: 'lines'),
         idempotencyKey: any(named: 'idempotencyKey'),
       ),

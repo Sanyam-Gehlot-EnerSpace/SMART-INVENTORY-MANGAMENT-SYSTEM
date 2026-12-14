@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/models/location.dart';
 import '../../../core/network/api_exception.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../items/domain/movement.dart';
@@ -8,7 +9,8 @@ import '../../items/domain/stock_line.dart';
 import '../domain/transfer.dart';
 
 abstract class TransferRepository {
-  Future<List<Transfer>> listTransfers({String? locationId});
+  Future<List<Location>> listDestinationLocations();
+  Future<List<Transfer>> listTransfers({String? locationId, String? direction});
   Future<Transfer> getTransfer(String id);
   Future<Transfer> createTransfer({
     required String fromLocationId,
@@ -37,11 +39,35 @@ class RemoteTransferRepository implements TransferRepository {
   final Dio _dio;
 
   @override
-  Future<List<Transfer>> listTransfers({String? locationId}) async {
+  Future<List<Location>> listDestinationLocations() async {
     try {
       final response = await _dio.get<Map<String, dynamic>>(
+        '/locations',
+        queryParameters: const {'purpose': 'destination'},
+      );
+      final list = response.data?['data'] as List<dynamic>? ?? const [];
+      return list
+          .map((e) => Location.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  @override
+  Future<List<Transfer>> listTransfers({
+    String? locationId,
+    String? direction,
+  }) async {
+    try {
+      final params = <String, dynamic>{};
+      if (locationId != null) params['locationId'] = locationId;
+      if (direction != null && direction.isNotEmpty) {
+        params['direction'] = direction;
+      }
+      final response = await _dio.get<Map<String, dynamic>>(
         '/transfers',
-        queryParameters: locationId != null ? {'locationId': locationId} : null,
+        queryParameters: params.isNotEmpty ? params : null,
       );
       final list = response.data?['data'] as List<dynamic>? ?? const [];
       return list
@@ -138,6 +164,10 @@ class RemoteTransferRepository implements TransferRepository {
 
 final transferRepositoryProvider = Provider<TransferRepository>((ref) {
   return RemoteTransferRepository(ref.watch(dioClientProvider).dio);
+});
+
+final destinationLocationsProvider = FutureProvider<List<Location>>((ref) {
+  return ref.read(transferRepositoryProvider).listDestinationLocations();
 });
 
 final transfersListProvider = FutureProvider<List<Transfer>>((ref) {

@@ -29,6 +29,7 @@ import 'package:staff_app/features/requests/domain/inventory_request.dart';
 import 'package:staff_app/features/requests/presentation/activity_screen.dart';
 import 'package:staff_app/features/requests/presentation/my_requests_screen.dart';
 import 'package:staff_app/features/requests/presentation/request_form_screen.dart';
+import 'package:staff_app/shared/widgets/widgets.dart';
 
 class _MockAuthRepository extends Mock implements AuthRepository {}
 
@@ -129,7 +130,7 @@ void main() {
         type: 'DAMAGE',
         locationId: 'loc-1',
         itemId: 'item-1',
-        qtyDelta: -1,
+        qtyDelta: 1,
         reasonCode: any(named: 'reasonCode'),
         note: any(named: 'note'),
         photoUrls: ['/uploads/damage-1.jpg'],
@@ -203,12 +204,125 @@ void main() {
         type: 'DAMAGE',
         locationId: 'loc-1',
         itemId: 'item-1',
-        qtyDelta: -1,
+        qtyDelta: 1,
         reasonCode: any(named: 'reasonCode'),
         note: any(named: 'note'),
         photoUrls: ['/uploads/damage-1.jpg'],
         newItem: null,
         idempotencyKey: any(named: 'idempotencyKey'),
+      ),
+    ).called(1);
+  });
+
+  testWidgets(
+      'RequestFormScreen resubmit preserves itemId and positive qty (R2, R3)',
+      (tester) async {
+    final mockItems = _MockItemsRepository();
+    final mockReq = _MockRequestsRepository();
+
+    when(() => mockItems.getSettings()).thenAnswer(
+      (_) async => const AppSettings(
+        transferApprovalQty: 20,
+        adjustmentApprovalQty: 5,
+        photoRequiredAboveQty: 5,
+        reasonCodes: [
+          ReasonCode(
+            code: 'BROKEN_IN_HANDLING',
+            label: 'Broken in handling',
+            appliesTo: ['DAMAGE'],
+          ),
+        ],
+      ),
+    );
+    when(() => mockItems.listCategories()).thenAnswer(
+      (_) async => const [Category(id: 'cat-1', name: 'Power Tools')],
+    );
+    when(() => mockReq.listUnits()).thenAnswer(
+      (_) async => const [UnitModel(id: 'unit-1', name: 'Piece', symbol: 'pcs')],
+    );
+    when(() => mockReq.getRequest('req-sb')).thenAnswer(
+      (_) async => InventoryRequest(
+        id: 'req-sb',
+        type: 'DAMAGE',
+        status: 'SENT_BACK',
+        locationId: 'loc-1',
+        itemId: 'item-1',
+        qtyDelta: 2,
+        reasonCode: 'BROKEN_IN_HANDLING',
+        note: 'Cracked casing',
+        photoUrls: const ['/uploads/damage-1.jpg'],
+        createdAt: DateTime(2026, 12, 14),
+      ),
+    );
+    when(() => mockItems.getItem('item-1'))
+        .thenAnswer((_) async => _lookup.item);
+    when(
+      () => mockReq.resubmitRequest(
+        'req-sb',
+        type: 'DAMAGE',
+        locationId: 'loc-1',
+        itemId: 'item-1',
+        qtyDelta: 2,
+        reasonCode: 'BROKEN_IN_HANDLING',
+        note: 'Cracked casing',
+        photoUrls: ['/uploads/damage-1.jpg'],
+        newItem: null,
+      ),
+    ).thenAnswer(
+      (_) async => InventoryRequest(
+        id: 'req-sb',
+        type: 'DAMAGE',
+        status: 'PENDING',
+        locationId: 'loc-1',
+        itemId: 'item-1',
+        qtyDelta: 2,
+        photoUrls: const ['/uploads/damage-1.jpg'],
+        createdAt: DateTime(2026, 12, 14),
+      ),
+    );
+
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_MockAuthRepository()),
+          tokenStorageProvider.overrideWithValue(_MockTokenStorage()),
+          authControllerProvider.overrideWith(_TestAuthController.new),
+          itemsRepositoryProvider.overrideWithValue(mockItems),
+          requestsRepositoryProvider.overrideWithValue(mockReq),
+          draftRepositoryProvider.overrideWithValue(DraftRepository(db)),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const RequestFormScreen(requestId: 'req-sb'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cordless Drill 18V'), findsOneWidget);
+    final resubmitBtn = find.widgetWithText(PillButton, 'Resubmit Request');
+    await tester.scrollUntilVisible(
+      resubmitBtn,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(resubmitBtn);
+    await tester.tap(resubmitBtn);
+    await tester.pumpAndSettle();
+
+    verify(
+      () => mockReq.resubmitRequest(
+        'req-sb',
+        type: 'DAMAGE',
+        locationId: 'loc-1',
+        itemId: 'item-1',
+        qtyDelta: 2,
+        reasonCode: 'BROKEN_IN_HANDLING',
+        note: 'Cracked casing',
+        photoUrls: ['/uploads/damage-1.jpg'],
+        newItem: null,
       ),
     ).called(1);
   });

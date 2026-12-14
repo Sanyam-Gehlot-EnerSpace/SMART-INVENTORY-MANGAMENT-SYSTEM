@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../../../core/models/master_data.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/storage/stock_cache_repository.dart';
+import '../domain/item.dart';
 import '../domain/movement.dart';
 import '../domain/stock_level.dart';
 
@@ -21,6 +22,8 @@ abstract class ItemsRepository {
   Future<AppSettings> getSettings();
 
   Future<ItemLookupResult> lookupByCode(String code);
+
+  Future<Item> getItem(String id);
 
   Future<List<Movement>> listItemMovements(String itemId);
 }
@@ -139,6 +142,16 @@ class RemoteItemsRepository implements ItemsRepository {
         if (cached != null) return cached;
       }
       throw apiErr;
+    }
+  }
+
+  @override
+  Future<Item> getItem(String id) async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>('/items/$id');
+      return Item.fromJson(response.data?['data'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
     }
   }
 

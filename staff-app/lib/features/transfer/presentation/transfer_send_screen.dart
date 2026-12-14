@@ -122,9 +122,12 @@ class _TransferSendScreenState extends ConsumerState<TransferSendScreen> {
     final authState = ref.watch(authControllerProvider);
     final isOffline = ref.watch(isOfflineProvider);
     final fromLoc = authState.selectedLocation;
-    final destinations = authState.locations
+    final destinationsAsync = ref.watch(destinationLocationsProvider);
+    final destinations = (destinationsAsync.value ?? const <Location>[])
         .where((l) => l.active && l.id != fromLoc?.id)
         .toList();
+    final validSelectedDest =
+        destinations.any((l) => l.id == _toLocationId) ? _toLocationId : null;
     final tokens = context.tokens;
 
     return AppBackdrop(
@@ -183,7 +186,7 @@ class _TransferSendScreenState extends ConsumerState<TransferSendScreen> {
                   ),
                   const SizedBox(height: AppSpace.md),
                   DropdownButtonFormField<String>(
-                    initialValue: _toLocationId,
+                    initialValue: validSelectedDest,
                     decoration: const InputDecoration(labelText: 'Destination'),
                     items: destinations
                         .map<DropdownMenuItem<String>>(
