@@ -412,6 +412,15 @@ describe('Stock module, postMovement, idempotency, concurrency & location scope'
     });
     expect(lowStockNotif).not.toBeNull();
 
+    const staffLowStockNotif = await prisma.notification.findFirst({
+      where: {
+        userId: staffUserId,
+        type: 'LOW_STOCK',
+        refId: itemId,
+      },
+    });
+    expect(staffLowStockNotif).not.toBeNull();
+
     // Bin move: move 3 from A-01-01 to A-01-02
     const binMove = await request(app)
       .post('/api/v1/stock/bin-moves')

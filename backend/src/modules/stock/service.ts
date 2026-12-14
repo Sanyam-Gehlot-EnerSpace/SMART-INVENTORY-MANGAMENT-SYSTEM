@@ -328,6 +328,20 @@ export async function postMovement(
       where: { role: 'ADMIN', status: 'ACTIVE' },
       select: { id: true },
     });
+    const ruleLocationIds = [...new Set(rules.map((r) => r.locationId))];
+    const locationStaffLinks = await tx.userLocation.findMany({
+      where: {
+        locationId: { in: ruleLocationIds },
+        user: { role: 'STAFF', status: 'ACTIVE' },
+      },
+      select: { locationId: true, userId: true },
+    });
+    const staffIdsByLocation = new Map<string, string[]>();
+    for (const link of locationStaffLinks) {
+      const list = staffIdsByLocation.get(link.locationId) ?? [];
+      list.push(link.userId);
+      staffIdsByLocation.set(link.locationId, list);
+    }
 
     for (const rule of rules) {
       const balances = await tx.stockBalance.findMany({
@@ -340,7 +354,14 @@ export async function postMovement(
         0,
       );
 
-      if (totalAvailable <= decimalToQty(rule.reorderLevel) && admins.length > 0) {
+      const recipientIds = [
+        ...new Set([
+          ...admins.map((a) => a.id),
+          ...(staffIdsByLocation.get(rule.locationId) ?? []),
+        ]),
+      ];
+
+      if (totalAvailable <= decimalToQty(rule.reorderLevel) && recipientIds.length > 0) {
         const item = itemMap.get(rule.itemId)!;
         const loc = locationMap.get(rule.locationId)!;
         const body = `${item.name} is below reorder level at ${loc.name}`;
@@ -351,17 +372,17 @@ export async function postMovement(
             refId: rule.itemId,
             body,
             read: false,
-            userId: { in: admins.map((a) => a.id) },
+            userId: { in: recipientIds },
           },
           select: { userId: true },
         });
         const alreadyNotified = new Set(existingUnread.map((n) => n.userId));
-        const toNotify = admins.filter((a) => !alreadyNotified.has(a.id));
+        const toNotify = recipientIds.filter((userId) => !alreadyNotified.has(userId));
 
         if (toNotify.length > 0) {
           await tx.notification.createMany({
-            data: toNotify.map((admin) => ({
-              userId: admin.id,
+            data: toNotify.map((userId) => ({
+              userId,
               type: 'LOW_STOCK',
               title: 'Low stock alert',
               body,
