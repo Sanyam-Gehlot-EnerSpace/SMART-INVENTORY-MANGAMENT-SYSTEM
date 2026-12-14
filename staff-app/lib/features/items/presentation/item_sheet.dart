@@ -58,7 +58,7 @@ class _ItemSheetState extends ConsumerState<ItemSheet> {
     final health = primaryLevel?.health ?? StockHealth.healthy;
 
     return DraggableScrollableSheet(
-      initialChildSize: 0.65,
+      initialChildSize: 0.7,
       minChildSize: 0.45,
       maxChildSize: 0.92,
       expand: false,
@@ -204,13 +204,45 @@ class _ItemSheetState extends ConsumerState<ItemSheet> {
                     AppSpace.xl,
                     AppSpace.lg,
                   ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: PillButton(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        PillButton(
+                          label: 'Stock In',
+                          variant: PillButtonVariant.primary,
+                          showArrow: false,
+                          expand: false,
+                          height: AppTheme.minTouchTarget,
+                          onPressed: () {
+                            final item = widget.lookup.item;
+                            Navigator.of(context).pop();
+                            GoRouter.of(context).push(
+                              '/stock-in?sku=${Uri.encodeComponent(item.sku)}',
+                            );
+                          },
+                        ),
+                        const SizedBox(width: AppSpace.sm),
+                        PillButton(
+                          label: 'Stock Out',
+                          variant: PillButtonVariant.secondary,
+                          showArrow: false,
+                          expand: false,
+                          height: AppTheme.minTouchTarget,
+                          onPressed: () {
+                            final item = widget.lookup.item;
+                            Navigator.of(context).pop();
+                            GoRouter.of(context).push(
+                              '/stock-out?sku=${Uri.encodeComponent(item.sku)}',
+                            );
+                          },
+                        ),
+                        const SizedBox(width: AppSpace.sm),
+                        PillButton(
                           label: 'Move',
                           variant: PillButtonVariant.secondary,
                           showArrow: false,
+                          expand: false,
                           height: AppTheme.minTouchTarget,
                           onPressed: () {
                             final item = widget.lookup.item;
@@ -220,13 +252,12 @@ class _ItemSheetState extends ConsumerState<ItemSheet> {
                             );
                           },
                         ),
-                      ),
-                      const SizedBox(width: AppSpace.sm),
-                      Expanded(
-                        child: PillButton(
+                        const SizedBox(width: AppSpace.sm),
+                        PillButton(
                           label: 'Adjust',
                           variant: PillButtonVariant.secondary,
                           showArrow: false,
+                          expand: false,
                           height: AppTheme.minTouchTarget,
                           onPressed: () {
                             final item = widget.lookup.item;
@@ -236,13 +267,12 @@ class _ItemSheetState extends ConsumerState<ItemSheet> {
                             );
                           },
                         ),
-                      ),
-                      const SizedBox(width: AppSpace.sm),
-                      Expanded(
-                        child: PillButton(
+                        const SizedBox(width: AppSpace.sm),
+                        PillButton(
                           label: 'Report',
                           variant: PillButtonVariant.ghost,
                           showArrow: false,
+                          expand: false,
                           height: AppTheme.minTouchTarget,
                           onPressed: () {
                             final item = widget.lookup.item;
@@ -252,8 +282,8 @@ class _ItemSheetState extends ConsumerState<ItemSheet> {
                             );
                           },
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

@@ -248,6 +248,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Selling Price'), findsOneWidget);
     expect(find.text('Cost Price'), findsNothing);
+    expect(find.text('Stock In'), findsOneWidget);
+    expect(find.text('Stock Out'), findsOneWidget);
+    expect(find.text('Move'), findsOneWidget);
+    expect(find.text('Adjust'), findsOneWidget);
+    expect(find.text('Report'), findsOneWidget);
   });
 
   testWidgets('ScanScreen handles permission prompt, manual lookup, and 404',

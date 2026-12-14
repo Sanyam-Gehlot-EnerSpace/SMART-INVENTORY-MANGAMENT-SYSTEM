@@ -17,6 +17,7 @@ class PillButton extends StatelessWidget {
     this.icon,
     this.isLoading = false,
     this.height = AppTheme.primaryActionHeight,
+    this.expand = true,
   });
 
   final String label;
@@ -26,6 +27,7 @@ class PillButton extends StatelessWidget {
   final IconData? icon;
   final bool isLoading;
   final double height;
+  final bool expand;
 
   @override
   Widget build(BuildContext context) {
@@ -74,9 +76,14 @@ class PillButton extends StatelessWidget {
           height: height < AppTheme.minTouchTarget
               ? AppTheme.minTouchTarget
               : height,
-          width: double.infinity,
-          child: Center(
-            child: isLoading
+          width: expand ? double.infinity : null,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: expand ? 0 : AppSpace.lg,
+            ),
+            child: Center(
+              widthFactor: expand ? null : 1.0,
+              child: isLoading
                 ? SizedBox(
                     width: 20,
                     height: 20,
@@ -107,6 +114,7 @@ class PillButton extends StatelessWidget {
                     ],
                   ),
           ),
+        ),
         ),
       ),
     );
