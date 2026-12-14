@@ -1,0 +1,272 @@
+import argon2 from 'argon2';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { app } from '../../app.js';
+import { prisma } from '../../lib/db.js';
+
+describe('Items, lookup, cost stripping, and reorder rules', () => {
+  let adminToken = '';
+  let staffToken = '';
+  let editorStaffToken = '';
+  let categoryId = '';
+  let unitId = '';
+  let mainWarehouseId = '';
+  let storeAId = '';
+
+  const createdItemIds: string[] = [];
+  const createdUserIds: string[] = [];
+
+  beforeAll(async () => {
+    const adminLogin = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ identifier: 'admin@smartinventory.local', password: 'Admin@1234' });
+    adminToken = adminLogin.body.data.accessToken as string;
+
+    const staffLogin = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ identifier: 'staff@smartinventory.local', password: 'Staff@1234' });
+    staffToken = staffLogin.body.data.accessToken as string;
+
+    const cat = await prisma.category.findFirstOrThrow();
+    const unit = await prisma.unit.findFirstOrThrow();
+    const wh = await prisma.location.findUniqueOrThrow({ where: { code: 'WH-MAIN' } });
+    const store = await prisma.location.findUniqueOrThrow({ where: { code: 'ST-A' } });
+    categoryId = cat.id;
+    unitId = unit.id;
+    mainWarehouseId = wh.id;
+    storeAId = store.id;
+
+    // Create a staff user with editItems permission (but viewCost: false)
+    const suffix = Date.now();
+    const editorEmail = `item-editor-${suffix}@smartinventory.local`;
+    const pass = 'Editor@1234';
+    const editor = await prisma.user.create({
+      data: {
+        name: 'Item Editor Staff',
+        email: editorEmail,
+        passwordHash: await argon2.hash(pass),
+        role: 'STAFF',
+        status: 'ACTIVE',
+        mustChangePassword: false,
+        permissions: {
+          viewCost: false,
+          editItems: true,
+          createTransfers: false,
+          exportData: false,
+          printLabels: true,
+          approveSmallAdjustments: false,
+          approvalLimitQty: 0,
+        },
+        userLocations: { create: { locationId: mainWarehouseId } },
+      },
+    });
+    createdUserIds.push(editor.id);
+
+    const editorLogin = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ identifier: editorEmail, password: pass });
+    editorStaffToken = editorLogin.body.data.accessToken as string;
+  });
+
+  afterAll(async () => {
+    if (createdItemIds.length > 0) {
+      await prisma.item.deleteMany({ where: { id: { in: createdItemIds } } });
+    }
+    if (createdUserIds.length > 0) {
+      await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } });
+    }
+    await prisma.$disconnect();
+  });
+
+  it('strips costPrice for staff without viewCost and formats money as strings', async () => {
+    const adminList = await request(app)
+      .get('/api/v1/items?q=SKU-001')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(adminList.status).toBe(200);
+    expect(adminList.body.data[0].costPrice).toBe('950.00');
+    expect(adminList.body.data[0].sellingPrice).toBe('1250.50');
+
+    const staffList = await request(app)
+      .get('/api/v1/items?q=SKU-001')
+      .set('Authorization', `Bearer ${staffToken}`);
+    expect(staffList.status).toBe(200);
+    expect('costPrice' in staffList.body.data[0]).toBe(false);
+    expect(staffList.body.data[0].sellingPrice).toBe('1250.50');
+  });
+
+  it('enforces editItems permission and returns 409 on duplicate SKU or barcode', async () => {
+    const suffix = Date.now();
+    const sku1 = `TEST-SKU-${suffix}-1`;
+    const sku2 = `TEST-SKU-${suffix}-2`;
+    const barcode1 = `999${String(suffix).slice(-10)}`;
+    const barcode2 = `998${String(suffix).slice(-10)}`;
+
+    // Staff without editItems is forbidden
+    const forbiddenCreate = await request(app)
+      .post('/api/v1/items')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        sku: sku1,
+        name: 'Denied Item',
+        categoryId,
+        unitId,
+      });
+    expect(forbiddenCreate.status).toBe(403);
+    expect(forbiddenCreate.body.error.code).toBe('FORBIDDEN');
+
+    // Staff WITH editItems succeeds and costPrice is omitted from response
+    const create1 = await request(app)
+      .post('/api/v1/items')
+      .set('Authorization', `Bearer ${editorStaffToken}`)
+      .send({
+        sku: sku1,
+        name: 'Test Drill Bit Set',
+        barcode: barcode1,
+        categoryId,
+        unitId,
+        costPrice: '120',
+        sellingPrice: '199.5',
+      });
+    expect(create1.status).toBe(201);
+    const id1 = create1.body.data.id as string;
+    createdItemIds.push(id1);
+    expect('costPrice' in create1.body.data).toBe(false);
+    expect(create1.body.data.sellingPrice).toBe('199.50');
+
+    // Duplicate SKU returns 409 DUPLICATE_SKU
+    const dupSku = await request(app)
+      .post('/api/v1/items')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        sku: sku1,
+        name: 'Duplicate SKU Item',
+        barcode: barcode2,
+        categoryId,
+        unitId,
+      });
+    expect(dupSku.status).toBe(409);
+    expect(dupSku.body.error.code).toBe('DUPLICATE_SKU');
+
+    // Duplicate barcode returns 409 DUPLICATE_BARCODE
+    const dupBarcode = await request(app)
+      .post('/api/v1/items')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        sku: sku2,
+        name: 'Duplicate Barcode Item',
+        barcode: barcode1,
+        categoryId,
+        unitId,
+      });
+    expect(dupBarcode.status).toBe(409);
+    expect(dupBarcode.body.error.code).toBe('DUPLICATE_BARCODE');
+
+    // Create second item cleanly, then test PATCH 409 collisions & archive
+    const create2 = await request(app)
+      .post('/api/v1/items')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        sku: sku2,
+        name: 'Second Item',
+        barcode: barcode2,
+        categoryId,
+        unitId,
+        costPrice: '50.00',
+      });
+    expect(create2.status).toBe(201);
+    const id2 = create2.body.data.id as string;
+    createdItemIds.push(id2);
+    expect(create2.body.data.costPrice).toBe('50.00');
+
+    const patchDupSku = await request(app)
+      .patch(`/api/v1/items/${id2}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ sku: sku1 });
+    expect(patchDupSku.status).toBe(409);
+    expect(patchDupSku.body.error.code).toBe('DUPLICATE_SKU');
+
+    const patchDupBarcode = await request(app)
+      .patch(`/api/v1/items/${id2}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ barcode: barcode1 });
+    expect(patchDupBarcode.status).toBe(409);
+    expect(patchDupBarcode.body.error.code).toBe('DUPLICATE_BARCODE');
+
+    const patchArchive = await request(app)
+      .patch(`/api/v1/items/${id2}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ archived: true });
+    expect(patchArchive.status).toBe(200);
+    expect(patchArchive.body.data.archived).toBe(true);
+
+    const archivedOnly = await request(app)
+      .get(`/api/v1/items?archived=true&q=${encodeURIComponent(sku2)}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(archivedOnly.status).toBe(200);
+    expect(archivedOnly.body.data).toHaveLength(1);
+  });
+
+  it('looks up items by barcode/SKU scoped to allowed locations and updates reorder rules', async () => {
+    const sku002 = await prisma.item.findUniqueOrThrow({ where: { sku: 'SKU-002' } });
+    // Temporarily add stock balance in Store A (unassigned to staff) to verify lookup location scoping
+    const tempBalance = await prisma.stockBalance.create({
+      data: {
+        itemId: sku002.id,
+        locationId: storeAId,
+        binId: null,
+        onHand: 12,
+        reserved: 0,
+        damaged: 0,
+      },
+    });
+
+    try {
+      const adminLookup = await request(app)
+        .get('/api/v1/items/lookup?code=8901234567891')
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(adminLookup.status).toBe(200);
+      expect(adminLookup.body.data.costPrice).toBe('180.00');
+      const adminLocations = (adminLookup.body.data.stock as Array<{ locationId: string }>).map(
+        (s) => s.locationId,
+      );
+      expect(adminLocations).toContain(mainWarehouseId);
+      expect(adminLocations).toContain(storeAId);
+
+      const staffLookup = await request(app)
+        .get('/api/v1/items/lookup?code=SKU-002')
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(staffLookup.status).toBe(200);
+      expect('costPrice' in staffLookup.body.data).toBe(false);
+      expect(staffLookup.body.data.stock).toHaveLength(1);
+      expect(staffLookup.body.data.stock[0].locationId).toBe(mainWarehouseId);
+      expect(staffLookup.body.data.stock[0].health).toBe('LOW');
+
+      const notFound = await request(app)
+        .get('/api/v1/items/lookup?code=DOES-NOT-EXIST')
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(notFound.status).toBe(404);
+    } finally {
+      await prisma.stockBalance.delete({ where: { id: tempBalance.id } });
+    }
+
+    // Reorder rules: staff forbidden, admin succeeds
+    const staffRules = await request(app)
+      .put(`/api/v1/items/${sku002.id}/reorder-rules`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        rules: [{ locationId: mainWarehouseId, min: 5, max: 40, reorderLevel: 10 }],
+      });
+    expect(staffRules.status).toBe(403);
+
+    const adminRules = await request(app)
+      .put(`/api/v1/items/${sku002.id}/reorder-rules`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        rules: [{ locationId: mainWarehouseId, min: 5, max: 40, reorderLevel: 10 }],
+      });
+    expect(adminRules.status).toBe(200);
+    expect(adminRules.body.data).toEqual([
+      { locationId: mainWarehouseId, min: 5, max: 40, reorderLevel: 10 },
+    ]);
+  });
+});

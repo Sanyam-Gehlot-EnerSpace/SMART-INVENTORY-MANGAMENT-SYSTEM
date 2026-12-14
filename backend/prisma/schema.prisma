@@ -6,3 +6,444 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+enum Role {
+  ADMIN
+  STAFF
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  LOCKED
+}
+
+enum LocationType {
+  WAREHOUSE
+  STORE
+  DAMAGE
+  QUARANTINE
+}
+
+enum MovementType {
+  OPENING
+  STOCK_IN
+  STOCK_OUT
+  TRANSFER_OUT
+  TRANSFER_IN
+  ADJUSTMENT
+  DAMAGE
+  WRITE_OFF
+  BIN_MOVE
+  REVERSAL
+}
+
+enum RequestType {
+  ADJUSTMENT
+  DAMAGE
+  EXPIRED
+  WRITE_OFF
+  NEW_ITEM
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SENT_BACK
+  CANCELLED
+}
+
+enum TransferStatus {
+  PENDING_APPROVAL
+  IN_TRANSIT
+  RECEIVED
+  MISMATCH
+  REJECTED
+  CANCELLED
+}
+
+enum NotificationType {
+  LOW_STOCK
+  REQUEST_PENDING
+  REQUEST_DECIDED
+  TRANSFER_INCOMING
+  TRANSFER_MISMATCH
+  MANUAL_RECEIPT
+}
+
+model User {
+  id                 String     @id @default(uuid()) @db.Uuid
+  name               String
+  email              String     @unique
+  phone              String?    @unique
+  passwordHash       String     @map("password_hash")
+  role               Role
+  status             UserStatus @default(ACTIVE)
+  mustChangePassword Boolean    @default(false) @map("must_change_password")
+  permissions        Json       @db.JsonB
+  failedLogins       Int        @default(0) @map("failed_logins")
+  sessionVersion     Int        @default(1) @map("session_version")
+  createdAt          DateTime   @default(now()) @map("created_at")
+  updatedAt          DateTime   @updatedAt @map("updated_at")
+
+  refreshTokens      RefreshToken[]
+  userLocations      UserLocation[]
+  stockMovements     StockMovement[]  @relation("MovementUser")
+  approvedMovements  StockMovement[]  @relation("MovementApprover")
+  requestsSubmitted  Request[]        @relation("RequestCreator")
+  requestsDecided    Request[]        @relation("RequestDecider")
+  transfersCreated   Transfer[]       @relation("TransferCreator")
+  transfersDecided   Transfer[]       @relation("TransferDecider")
+  transfersResolved  Transfer[]       @relation("TransferResolver")
+  notifications      Notification[]
+  idempotencyKeys    IdempotencyKey[]
+  auditLogs          AuditLog[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  device    String?
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Location {
+  id            String       @id @default(uuid()) @db.Uuid
+  name          String
+  code          String       @unique
+  type          LocationType
+  active        Boolean      @default(true)
+  allowNegative Boolean      @default(false) @map("allow_negative")
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  bins            Bin[]
+  userLocations   UserLocation[]
+  reorderRules    ReorderRule[]
+  stockBalances   StockBalance[]
+  stockMovements  StockMovement[]
+  transfersFrom   Transfer[]      @relation("TransferFrom")
+  transfersTo     Transfer[]      @relation("TransferTo")
+  requests        Request[]
+
+  @@map("locations")
+}
+
+model Bin {
+  id         String   @id @default(uuid()) @db.Uuid
+  locationId String   @map("location_id") @db.Uuid
+  code       String
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  location       Location        @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  stockBalances  StockBalance[]
+  stockMovements StockMovement[]
+  requests       Request[]
+
+  @@unique([locationId, code])
+  @@map("bins")
+}
+
+model UserLocation {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  locationId String   @map("location_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, locationId])
+  @@map("user_locations")
+}
+
+model Category {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  parentId  String?  @map("parent_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children Category[] @relation("CategoryTree")
+  items    Item[]
+
+  @@map("categories")
+}
+
+model Brand {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  items Item[]
+
+  @@map("brands")
+}
+
+model Unit {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  symbol    String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  items Item[]
+
+  @@map("units")
+}
+
+model Item {
+  id           String   @id @default(uuid()) @db.Uuid
+  sku          String   @unique
+  name         String
+  barcode      String?  @unique
+  categoryId   String   @map("category_id") @db.Uuid
+  brandId      String?  @map("brand_id") @db.Uuid
+  unitId       String   @map("unit_id") @db.Uuid
+  imageUrl     String?  @map("image_url")
+  costPrice    Decimal? @map("cost_price") @db.Decimal(14, 2)
+  sellingPrice Decimal? @map("selling_price") @db.Decimal(14, 2)
+  archived     Boolean  @default(false)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  category       Category        @relation(fields: [categoryId], references: [id])
+  brand          Brand?          @relation(fields: [brandId], references: [id])
+  unit           Unit            @relation(fields: [unitId], references: [id])
+  reorderRules   ReorderRule[]
+  stockBalances  StockBalance[]
+  stockMovements StockMovement[]
+  transferLines  TransferLine[]
+  requests       Request[]
+
+  @@map("items")
+}
+
+model ReorderRule {
+  id           String   @id @default(uuid()) @db.Uuid
+  itemId       String   @map("item_id") @db.Uuid
+  locationId   String   @map("location_id") @db.Uuid
+  min          Decimal  @db.Decimal(14, 3)
+  max          Decimal  @db.Decimal(14, 3)
+  reorderLevel Decimal  @map("reorder_level") @db.Decimal(14, 3)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  item     Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, locationId])
+  @@map("reorder_rules")
+}
+
+model StockBalance {
+  id         String   @id @default(uuid()) @db.Uuid
+  itemId     String   @map("item_id") @db.Uuid
+  locationId String   @map("location_id") @db.Uuid
+  binId      String?  @map("bin_id") @db.Uuid
+  onHand     Decimal  @default(0) @map("on_hand") @db.Decimal(14, 3)
+  reserved   Decimal  @default(0) @map("reserved") @db.Decimal(14, 3)
+  damaged    Decimal  @default(0) @map("damaged") @db.Decimal(14, 3)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  item     Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  bin      Bin?     @relation(fields: [binId], references: [id], onDelete: SetNull)
+
+  @@unique([itemId, locationId, binId], map: "stock_balances_item_location_bin_key")
+  @@map("stock_balances")
+}
+
+model StockMovement {
+  id            String       @id @default(uuid()) @db.Uuid
+  type          MovementType
+  itemId        String       @map("item_id") @db.Uuid
+  locationId    String       @map("location_id") @db.Uuid
+  binId         String?      @map("bin_id") @db.Uuid
+  qty           Decimal      @db.Decimal(14, 3)
+  reasonCode    String?      @map("reason_code")
+  note          String?
+  userId        String       @map("user_id") @db.Uuid
+  approvedById  String?      @map("approved_by_id") @db.Uuid
+  reversalOfId  String?      @map("reversal_of_id") @db.Uuid
+  referenceType String?      @map("reference_type")
+  referenceId   String?      @map("reference_id") @db.Uuid
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  item       Item            @relation(fields: [itemId], references: [id])
+  location   Location        @relation(fields: [locationId], references: [id])
+  bin        Bin?            @relation(fields: [binId], references: [id])
+  user       User            @relation("MovementUser", fields: [userId], references: [id])
+  approvedBy User?           @relation("MovementApprover", fields: [approvedById], references: [id])
+  reversalOf StockMovement?  @relation("MovementReversal", fields: [reversalOfId], references: [id])
+  reversals  StockMovement[] @relation("MovementReversal")
+
+  @@index([itemId, locationId, createdAt])
+  @@index([userId])
+  @@index([reversalOfId])
+  @@map("stock_movements")
+}
+
+model Transfer {
+  id               String         @id @default(uuid()) @db.Uuid
+  number           String         @unique
+  fromLocationId   String         @map("from_location_id") @db.Uuid
+  toLocationId     String         @map("to_location_id") @db.Uuid
+  status           TransferStatus
+  createdById      String         @map("created_by_id") @db.Uuid
+  decidedById      String?        @map("decided_by_id") @db.Uuid
+  decisionComment  String?        @map("decision_comment")
+  resolvedById     String?        @map("resolved_by_id") @db.Uuid
+  resolutionAction String?        @map("resolution_action")
+  resolutionNote   String?        @map("resolution_note")
+  decidedAt        DateTime?      @map("decided_at")
+  receivedAt       DateTime?      @map("received_at")
+  resolvedAt       DateTime?      @map("resolved_at")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  fromLocation Location       @relation("TransferFrom", fields: [fromLocationId], references: [id])
+  toLocation   Location       @relation("TransferTo", fields: [toLocationId], references: [id])
+  createdBy    User           @relation("TransferCreator", fields: [createdById], references: [id])
+  decidedBy    User?          @relation("TransferDecider", fields: [decidedById], references: [id])
+  resolvedBy   User?          @relation("TransferResolver", fields: [resolvedById], references: [id])
+  lines        TransferLine[]
+
+  @@index([status])
+  @@index([fromLocationId])
+  @@index([toLocationId])
+  @@map("transfers")
+}
+
+model TransferLine {
+  id          String   @id @default(uuid()) @db.Uuid
+  transferId  String   @map("transfer_id") @db.Uuid
+  itemId      String   @map("item_id") @db.Uuid
+  sentQty     Decimal  @map("sent_qty") @db.Decimal(14, 3)
+  receivedQty Decimal? @map("received_qty") @db.Decimal(14, 3)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  transfer Transfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  item     Item     @relation(fields: [itemId], references: [id])
+
+  @@unique([transferId, itemId])
+  @@map("transfer_lines")
+}
+
+model Request {
+  id              String        @id @default(uuid()) @db.Uuid
+  type            RequestType
+  status          RequestStatus @default(PENDING)
+  itemId          String?       @map("item_id") @db.Uuid
+  locationId      String        @map("location_id") @db.Uuid
+  binId           String?       @map("bin_id") @db.Uuid
+  qtyDelta        Decimal?      @map("qty_delta") @db.Decimal(14, 3)
+  systemQty       Decimal?      @map("system_qty") @db.Decimal(14, 3)
+  reasonCode      String?       @map("reason_code")
+  note            String?
+  photoUrls       Json          @default("[]") @map("photo_urls") @db.JsonB
+  newItem         Json?         @map("new_item") @db.JsonB
+  requestedById   String        @map("requested_by_id") @db.Uuid
+  decidedById     String?       @map("decided_by_id") @db.Uuid
+  decisionComment String?       @map("decision_comment")
+  decidedAt       DateTime?     @map("decided_at")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  item        Item?    @relation(fields: [itemId], references: [id])
+  location    Location @relation(fields: [locationId], references: [id])
+  bin         Bin?     @relation(fields: [binId], references: [id])
+  requestedBy User     @relation("RequestCreator", fields: [requestedById], references: [id])
+  decidedBy   User?    @relation("RequestDecider", fields: [decidedById], references: [id])
+
+  @@index([status])
+  @@index([requestedById])
+  @@map("requests")
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  type      NotificationType
+  title     String
+  body      String
+  refType   String?          @map("ref_type")
+  refId     String?          @map("ref_id") @db.Uuid
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read, createdAt])
+  @@map("notifications")
+}
+
+model IdempotencyKey {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  key         String
+  requestHash String   @map("request_hash")
+  statusCode  Int      @default(200) @map("status_code")
+  response    Json     @db.JsonB
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@map("idempotency_keys")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String?  @map("user_id") @db.Uuid
+  action    String
+  entity    String
+  entityId  String?  @map("entity_id") @db.Uuid
+  old       Json?    @db.JsonB
+  new       Json?    @db.JsonB
+  device    String?
+  ip        String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}
+
+model Setting {
+  id                    String   @id @default(uuid()) @db.Uuid
+  key                   String   @unique
+  transferApprovalQty   Decimal  @map("transfer_approval_qty") @db.Decimal(14, 3)
+  adjustmentApprovalQty Decimal  @map("adjustment_approval_qty") @db.Decimal(14, 3)
+  photoRequiredAboveQty Decimal  @map("photo_required_above_qty") @db.Decimal(14, 3)
+  reasonCodes           Json     @map("reason_codes") @db.JsonB
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@map("settings")
+}
