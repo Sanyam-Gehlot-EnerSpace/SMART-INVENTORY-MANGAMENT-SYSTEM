@@ -11,6 +11,12 @@ class AppTheme {
   static const double minTouchTarget = 48.0;
   static const double primaryActionHeight = 56.0;
   static const Curve softEase = Cubic(0.22, 1, 0.36, 1);
+  static const Duration motionFast = Duration(milliseconds: 180);
+  static const Duration motionBase = Duration(milliseconds: 220);
+
+  static Duration motionDuration(BuildContext context, Duration duration) {
+    return MediaQuery.disableAnimationsOf(context) ? Duration.zero : duration;
+  }
 
   static ThemeData light() {
     final colorScheme = ColorScheme.fromSeed(
@@ -127,6 +133,14 @@ class AppTheme {
         secondaryLabelStyle: AppText.label.copyWith(color: tokens.primaryPillFg),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.pill),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.ink900,
+        contentTextStyle: AppText.bodySm.copyWith(color: Colors.white),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.inner),
         ),
       ),
     );

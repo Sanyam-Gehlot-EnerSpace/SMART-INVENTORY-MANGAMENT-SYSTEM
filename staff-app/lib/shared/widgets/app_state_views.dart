@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_text.dart';
+import '../../core/theme/app_tokens.dart';
 import 'app_button.dart';
 
-class AppSkeleton extends StatelessWidget {
+class AppSkeleton extends StatefulWidget {
   const AppSkeleton({
     super.key,
     this.height = 72,
@@ -13,22 +16,76 @@ class AppSkeleton extends StatelessWidget {
   final int count;
 
   @override
+  State<AppSkeleton> createState() => _AppSkeletonState();
+}
+
+class _AppSkeletonState extends State<AppSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+      _controller.value = 0.0;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final surface = Theme.of(context).colorScheme.surfaceContainerHighest;
-    return Column(
-      children: List.generate(
-        count,
-        (index) => Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Container(
-            height: height,
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: surface,
-              borderRadius: BorderRadius.circular(16),
+    final tokens = context.tokens;
+    final disableAnim = MediaQuery.disableAnimationsOf(context);
+
+    return ExcludeSemantics(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final t = disableAnim ? 0.0 : _controller.value;
+          final color = Color.lerp(
+                tokens.muted,
+                tokens.cardRaised.withValues(alpha: 0.9),
+                t * 0.65,
+              ) ??
+              tokens.muted;
+
+          return Column(
+            children: List.generate(
+              widget.count,
+              (index) => Padding(
+                padding: EdgeInsets.only(
+                  bottom: index == widget.count - 1 ? 0 : AppSpace.md,
+                ),
+                child: Container(
+                  height: widget.height,
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(AppRadius.card),
+                    border: Border.all(color: tokens.cardBorder),
+                  ),
+                ),
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -52,30 +109,36 @@ class AppEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(AppSpace.x2),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 48, color: theme.colorScheme.outline),
-            const SizedBox(height: 12),
+            Container(
+              width: 56,
+              height: 56,
+              decoration: const BoxDecoration(
+                color: AppColors.brand100,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 28, color: tokens.brand),
+            ),
+            const SizedBox(height: AppSpace.md),
             Text(
               title,
-              style: theme.textTheme.titleMedium,
+              style: AppText.h2.copyWith(color: tokens.textPrimary),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: AppSpace.xs),
             Text(
               subtitle,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+              style: AppText.bodySm.copyWith(color: tokens.textSecondary),
               textAlign: TextAlign.center,
             ),
             if (actionLabel != null && onAction != null) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpace.lg),
               AppButton(
                 label: actionLabel!,
                 onPressed: onAction,
@@ -101,26 +164,34 @@ class AppErrorState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(AppSpace.x2),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.error_outline_rounded,
-              size: 48,
-              color: theme.colorScheme.error,
+            Container(
+              width: 56,
+              height: 56,
+              decoration: const BoxDecoration(
+                color: AppColors.criticalBg,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.error_outline_rounded,
+                size: 28,
+                color: AppColors.critical,
+              ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpace.md),
             Text(
               message,
-              style: theme.textTheme.bodyLarge,
+              style: AppText.body.copyWith(color: tokens.textPrimary),
               textAlign: TextAlign.center,
             ),
             if (onRetry != null) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpace.lg),
               AppButton(
                 label: 'Retry',
                 icon: Icons.refresh_rounded,

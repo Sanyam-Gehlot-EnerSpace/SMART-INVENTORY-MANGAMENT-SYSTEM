@@ -22,6 +22,8 @@ class BinChip extends StatelessWidget {
       ),
       child: Text(
         code,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: AppText.mono.copyWith(color: tokens.textPrimary),
       ),
     );

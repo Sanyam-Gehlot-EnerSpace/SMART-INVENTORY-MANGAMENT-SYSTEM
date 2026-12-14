@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_tokens.dart';
 
 class SegmentedPillBar extends StatelessWidget {
@@ -29,13 +30,20 @@ class SegmentedPillBar extends StatelessWidget {
         child: SizedBox(
           height: height,
           width: double.infinity,
-          child: CustomPaint(
-            painter: _SegmentedPillBarPainter(
-              ratio: clamped,
-              segments: segments,
-              fillColor: fillColor,
-              trackColor: trackColor,
-            ),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: clamped, end: clamped),
+            duration: AppTheme.motionDuration(context, AppTheme.motionBase),
+            curve: AppTheme.softEase,
+            builder: (context, animatedRatio, _) {
+              return CustomPaint(
+                painter: _SegmentedPillBarPainter(
+                  ratio: animatedRatio,
+                  segments: segments,
+                  fillColor: fillColor,
+                  trackColor: trackColor,
+                ),
+              );
+            },
           ),
         ),
       ),
