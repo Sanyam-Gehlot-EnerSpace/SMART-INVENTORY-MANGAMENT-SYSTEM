@@ -1,3 +1,4 @@
+import { env } from '../../config/env.js';
 import { decimalToMoney, decimalToQty } from '../../lib/serializers.js';
 import {
   serializeStockLevel,
@@ -5,20 +6,51 @@ import {
 } from '../items/serializer.js';
 import * as repo from './repo.js';
 
-function utcDateKey(d: Date): string {
-  return d.toISOString().slice(0, 10);
+function resolveTimeZone(candidate?: string): string {
+  const tz = candidate?.trim() || env.companyTimezone || 'UTC';
+  try {
+    Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+    return tz;
+  } catch {
+    return 'UTC';
+  }
 }
 
-export async function getDashboardSummary(locationId?: string) {
-  const today = new Date();
+export function formatDateInTimeZone(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+function getLastNDaysInTimeZone(now: Date, days: number, timeZone: string): string[] {
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  // Walk backwards by 12h steps to collect the exact calendar days in `timeZone`
+  // even across DST transitions, then take the latest `days` entries.
+  for (let hoursBack = 0; seen.size < days + 2 && hoursBack <= days * 36; hoursBack += 12) {
+    const d = new Date(now.getTime() - hoursBack * 60 * 60 * 1000);
+    const key = formatDateInTimeZone(d, timeZone);
+    if (!seen.has(key)) {
+      seen.add(key);
+      keys.push(key);
+    }
+  }
+  return keys.sort().slice(-days);
+}
+
+export async function getDashboardSummary(locationId?: string, timeZoneOverride?: string) {
+  const timeZone = resolveTimeZone(timeZoneOverride);
   const days = 7;
-  const startUtc = new Date(
-    Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - (days - 1)),
-  );
+  const now = new Date();
+  const dateKeys = getLastNDaysInTimeZone(now, days, timeZone);
+  const sinceDate = new Date(now.getTime() - (days + 1) * 24 * 60 * 60 * 1000);
 
   const data = await repo.getDashboardData({
     locationId,
-    sinceDate: startUtc,
+    sinceDate,
   });
 
   const reorderByKey = new Map<string, number>();
@@ -82,16 +114,13 @@ export async function getDashboardSummary(locationId?: string) {
 
   lowOrOutLevels.sort((a, b) => a.available - b.available);
 
-  // Build 7-day movement series
   const dayBuckets = new Map<string, { date: string; inQty: number; outQty: number }>();
-  for (let i = 0; i < days; i++) {
-    const d = new Date(startUtc.getTime() + i * 24 * 60 * 60 * 1000);
-    const key = utcDateKey(d);
+  for (const key of dateKeys) {
     dayBuckets.set(key, { date: key, inQty: 0, outQty: 0 });
   }
 
   for (const m of data.recentMovements) {
-    const key = utcDateKey(m.createdAt);
+    const key = formatDateInTimeZone(m.createdAt, timeZone);
     const bucket = dayBuckets.get(key);
     if (!bucket) {
       continue;

@@ -482,5 +482,47 @@ describe('Stock module, postMovement, idempotency, concurrency & location scope'
       .set('Authorization', `Bearer ${adminToken}`);
     expect(adminMovements.status).toBe(200);
     expect(adminMovements.body.data.length).toBeGreaterThan(staffMovements.body.data.length);
+
+    // C4.9: Audit log recorded for stock movements
+    const movementAudit = await prisma.auditLog.findFirst({
+      where: {
+        action: 'STOCK_MOVEMENT_POSTED',
+        entity: 'stock_movement',
+        entityId: adminReverse.body.data.id as string,
+      },
+    });
+    expect(movementAudit).not.toBeNull();
+  });
+
+  it('allows negative stock only when location allowNegative=true (FEATURES §10.1)', async () => {
+    const itemId = await createTestItem('ALLOW-NEG');
+    const locRes = await request(app)
+      .post('/api/v1/locations')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: `NegAllowed-${Date.now()}`,
+        code: `NEG-${Date.now()}`,
+        type: 'STORE',
+        allowNegative: true,
+      });
+    expect(locRes.status).toBe(201);
+    const negLocId = locRes.body.data.id as string;
+
+    const outRes = await request(app)
+      .post('/api/v1/stock/out')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({
+        locationId: negLocId,
+        lines: [{ itemId, qty: 3 }],
+        purpose: 'SALE',
+      });
+    expect(outRes.status).toBe(201);
+
+    const balRes = await request(app)
+      .get(`/api/v1/stock?itemId=${itemId}&locationId=${negLocId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(balRes.status).toBe(200);
+    expect(balRes.body.data[0].onHand).toBe(-3);
   });
 });

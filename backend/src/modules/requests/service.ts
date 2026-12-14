@@ -62,7 +62,9 @@ async function notifyAdmins(
 async function validateRequestInput(
   tx: Prisma.TransactionClient,
   input: RequestPayloadInput,
+  validationStatus: 400 | 409 = 400,
 ) {
+  const validationCode = validationStatus === 400 ? 'VALIDATION_ERROR' : 'INVALID_STATE';
   const location = await tx.location.findUnique({
     where: { id: input.locationId },
     select: { id: true, name: true, active: true, allowNegative: true },
@@ -85,8 +87,16 @@ async function validateRequestInput(
   }
 
   if (input.type === 'NEW_ITEM') {
+    if (input.qtyDelta !== undefined) {
+      throw new AppError(
+        validationStatus,
+        validationCode,
+        'qtyDelta must not be provided for NEW_ITEM requests',
+        [{ field: 'qtyDelta', message: 'Not allowed for NEW_ITEM' }],
+      );
+    }
     if (!input.newItem) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'newItem is required for NEW_ITEM requests', [
+      throw new AppError(validationStatus, validationCode, 'newItem is required for NEW_ITEM requests', [
         { field: 'newItem', message: 'Required for NEW_ITEM' },
       ]);
     }
@@ -95,7 +105,7 @@ async function validateRequestInput(
       tx.unit.findUnique({ where: { id: input.newItem.unitId }, select: { id: true } }),
     ]);
     if (!cat || !unit) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'Invalid categoryId or unitId for newItem');
+      throw new AppError(validationStatus, validationCode, 'Invalid categoryId or unitId for newItem');
     }
     const barcode = input.newItem.barcode?.trim();
     if (barcode) {
@@ -111,7 +121,7 @@ async function validateRequestInput(
   }
 
   if (!input.itemId) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'itemId is required for stock requests', [
+    throw new AppError(validationStatus, validationCode, 'itemId is required for stock requests', [
       { field: 'itemId', message: 'Required' },
     ]);
   }
@@ -123,10 +133,19 @@ async function validateRequestInput(
     throw new AppError(404, 'NOT_FOUND', 'Item not found');
   }
 
-  if (input.qtyDelta === undefined || input.qtyDelta === 0) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'Non-zero qtyDelta is required', [
-      { field: 'qtyDelta', message: 'Must be non-zero' },
-    ]);
+  if (input.type === 'ADJUSTMENT') {
+    if (input.qtyDelta === undefined || input.qtyDelta === 0) {
+      throw new AppError(validationStatus, validationCode, 'Non-zero qtyDelta is required', [
+        { field: 'qtyDelta', message: 'Must be non-zero' },
+      ]);
+    }
+  } else if (input.qtyDelta === undefined || input.qtyDelta <= 0) {
+    throw new AppError(
+      validationStatus,
+      validationCode,
+      `Positive qtyDelta is required for ${input.type} requests`,
+      [{ field: 'qtyDelta', message: 'Must be greater than 0' }],
+    );
   }
 
   if (!input.reasonCode?.trim()) {
@@ -147,8 +166,9 @@ async function validateRequestInput(
     );
   }
 
+  // R2: DAMAGE, EXPIRED, WRITE_OFF store positive quantity; ADJUSTMENT stores signed difference.
   const normalizedQtyDelta =
-    input.type === 'ADJUSTMENT' ? decimalToQty(input.qtyDelta) : -decimalToQty(absQty);
+    input.type === 'ADJUSTMENT' ? decimalToQty(input.qtyDelta) : decimalToQty(absQty);
 
   return { location, item, normalizedQtyDelta };
 }
@@ -385,7 +405,7 @@ export async function resubmitRequest(
       });
     }
 
-    const { location, item, normalizedQtyDelta } = await validateRequestInput(tx, input);
+    const { location, item, normalizedQtyDelta } = await validateRequestInput(tx, input, 409);
     const systemQty =
       input.itemId !== undefined
         ? await getLocationSystemQty(tx, {
@@ -634,7 +654,7 @@ export async function decideRequest(
       if (absQty <= 0) {
         throw new AppError(409, 'INVALID_STATE', 'Write-off quantity must be positive');
       }
-      finalQtyDelta = -absQty;
+      finalQtyDelta = decimalToQty(absQty);
       const loc = await tx.location.findUniqueOrThrow({
         where: { id: existing.locationId },
         select: { allowNegative: true },

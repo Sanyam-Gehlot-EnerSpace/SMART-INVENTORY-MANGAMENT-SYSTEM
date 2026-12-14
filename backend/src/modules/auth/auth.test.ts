@@ -189,9 +189,11 @@ describe('Auth module (/api/v1/auth)', () => {
 
     const loginRes = await request(app)
       .post('/api/v1/auth/login')
+      .set('X-Client', 'mobile')
       .send({ identifier: tempEmail, password: tempPass });
     expect(loginRes.status).toBe(200);
     const token = loginRes.body.data.accessToken as string;
+    const refresh1 = loginRes.body.data.refreshToken as string;
 
     // /auth/me is allowed
     const meRes = await request(app)
@@ -200,17 +202,39 @@ describe('Auth module (/api/v1/auth)', () => {
     expect(meRes.status).toBe(200);
     expect(meRes.body.data.mustChangePassword).toBe(true);
 
+    // R8: /auth/refresh and /auth/logout are also allowed while mustChangePassword=true
+    const refreshRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('X-Client', 'mobile')
+      .send({ refreshToken: refresh1 });
+    expect(refreshRes.status).toBe(200);
+    const refreshedAccess = refreshRes.body.data.accessToken as string;
+    const refreshedToken = refreshRes.body.data.refreshToken as string;
+
+    const logoutRes = await request(app)
+      .post('/api/v1/auth/logout')
+      .set('X-Client', 'mobile')
+      .set('Authorization', `Bearer ${refreshedAccess}`)
+      .send({ refreshToken: refreshedToken });
+    expect(logoutRes.status).toBe(204);
+
+    // Log back in for remaining checks
+    const relogin = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ identifier: tempEmail, password: tempPass });
+    const activeToken = relogin.body.data.accessToken as string;
+
     // Other endpoints are blocked with 403 PASSWORD_CHANGE_REQUIRED
     const usersRes = await request(app)
       .get('/api/v1/users')
-      .set('Authorization', `Bearer ${token}`);
+      .set('Authorization', `Bearer ${activeToken}`);
     expect(usersRes.status).toBe(403);
     expect(usersRes.body.error.code).toBe('PASSWORD_CHANGE_REQUIRED');
 
     // Wrong currentPassword returns 400 VALIDATION_ERROR
     const badChangeRes = await request(app)
       .post('/api/v1/auth/change-password')
-      .set('Authorization', `Bearer ${token}`)
+      .set('Authorization', `Bearer ${activeToken}`)
       .send({ currentPassword: 'WrongPassword', newPassword: nextPass });
     expect(badChangeRes.status).toBe(400);
     expect(badChangeRes.body.error.code).toBe('VALIDATION_ERROR');
@@ -218,14 +242,14 @@ describe('Auth module (/api/v1/auth)', () => {
     // Valid change-password clears mustChangePassword
     const changeRes = await request(app)
       .post('/api/v1/auth/change-password')
-      .set('Authorization', `Bearer ${token}`)
+      .set('Authorization', `Bearer ${activeToken}`)
       .send({ currentPassword: tempPass, newPassword: nextPass });
     expect(changeRes.status).toBe(204);
 
     // Now /users succeeds
     const afterUsersRes = await request(app)
       .get('/api/v1/users')
-      .set('Authorization', `Bearer ${token}`);
+      .set('Authorization', `Bearer ${activeToken}`);
     expect(afterUsersRes.status).toBe(200);
   });
 

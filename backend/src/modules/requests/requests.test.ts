@@ -157,8 +157,36 @@ describe('Requests & Approvals module (/api/v1/requests)', () => {
     expect(selfApprove.body.error.code).toBe('SELF_APPROVAL');
   });
 
-  it('enforces DAMAGE/EXPIRED hold on submit, keep on send-back, release on reject/cancel, write-off on approve, and photo threshold', async () => {
+  it('enforces DAMAGE/EXPIRED hold on submit, keep on send-back, replace on resubmit, release on reject/cancel, write-off on approve, R2 positive qtyDelta, and photo threshold', async () => {
     const itemId = await createSeededStockItem(20);
+
+    // R2: DAMAGE with negative qtyDelta -> 400 VALIDATION_ERROR; NEW_ITEM with qtyDelta -> 400 VALIDATION_ERROR
+    const negDamage = await request(app)
+      .post('/api/v1/requests')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({
+        type: 'DAMAGE',
+        locationId: mainWarehouseId,
+        itemId,
+        qtyDelta: -2,
+        reasonCode: 'BROKEN_IN_HANDLING',
+      });
+    expect(negDamage.status).toBe(400);
+    expect(negDamage.body.error.code).toBe('VALIDATION_ERROR');
+
+    const newItemWithQty = await request(app)
+      .post('/api/v1/requests')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({
+        type: 'NEW_ITEM',
+        locationId: mainWarehouseId,
+        qtyDelta: 1,
+        newItem: { name: 'Bad New Item', categoryId, unitId },
+      });
+    expect(newItemWithQty.status).toBe(400);
+    expect(newItemWithQty.body.error.code).toBe('VALIDATION_ERROR');
 
     // Qty 4 > photoRequiredAboveQty (3) without photo -> 409 PHOTO_REQUIRED
     const noPhoto = await request(app)
@@ -169,13 +197,13 @@ describe('Requests & Approvals module (/api/v1/requests)', () => {
         type: 'DAMAGE',
         locationId: mainWarehouseId,
         itemId,
-        qtyDelta: -4,
+        qtyDelta: 4,
         reasonCode: 'BROKEN_IN_HANDLING',
       });
     expect(noPhoto.status).toBe(409);
     expect(noPhoto.body.error.code).toBe('PHOTO_REQUIRED');
 
-    // Submit DAMAGE 4 with photo -> available drops 20 -> 16, damaged becomes 4
+    // Submit DAMAGE 4 (positive qtyDelta per R2) with photo -> available drops 20 -> 16, damaged becomes 4
     const dmgSubmit = await request(app)
       .post('/api/v1/requests')
       .set('Authorization', `Bearer ${staffToken}`)
@@ -184,11 +212,12 @@ describe('Requests & Approvals module (/api/v1/requests)', () => {
         type: 'DAMAGE',
         locationId: mainWarehouseId,
         itemId,
-        qtyDelta: -4,
+        qtyDelta: 4,
         reasonCode: 'BROKEN_IN_HANDLING',
         photoUrls: ['/uploads/damage-proof.jpg'],
       });
     expect(dmgSubmit.status).toBe(201);
+    expect(dmgSubmit.body.data.qtyDelta).toBe(4);
     const dmgId = dmgSubmit.body.data.id as string;
     expect(await getBalance(itemId)).toMatchObject({ onHand: 16, available: 16, damaged: 4 });
 
@@ -201,7 +230,7 @@ describe('Requests & Approvals module (/api/v1/requests)', () => {
     expect(sendBack.status).toBe(200);
     expect(await getBalance(itemId)).toMatchObject({ onHand: 16, available: 16, damaged: 4 });
 
-    // Resubmit then Reject -> moves back from damaged -> available (20 available, 0 damaged)
+    // R3: Resubmit with changed quantity (4 -> 2) replaces held damaged qty (16 -> 18 available, 4 -> 2 damaged)
     const resubmitDmg = await request(app)
       .put(`/api/v1/requests/${dmgId}`)
       .set('Authorization', `Bearer ${staffToken}`)
@@ -209,12 +238,15 @@ describe('Requests & Approvals module (/api/v1/requests)', () => {
         type: 'DAMAGE',
         locationId: mainWarehouseId,
         itemId,
-        qtyDelta: -4,
+        qtyDelta: 2,
         reasonCode: 'BROKEN_IN_HANDLING',
         photoUrls: ['/uploads/damage-proof-2.jpg'],
       });
     expect(resubmitDmg.status).toBe(200);
+    expect(resubmitDmg.body.data.qtyDelta).toBe(2);
+    expect(await getBalance(itemId)).toMatchObject({ onHand: 18, available: 18, damaged: 2 });
 
+    // Reject -> moves back from damaged -> available (20 available, 0 damaged)
     const rejectRes = await request(app)
       .post(`/api/v1/requests/${dmgId}/decision`)
       .set('Authorization', `Bearer ${adminToken}`)
@@ -223,7 +255,7 @@ describe('Requests & Approvals module (/api/v1/requests)', () => {
     expect(rejectRes.status).toBe(200);
     expect(await getBalance(itemId)).toMatchObject({ onHand: 20, available: 20, damaged: 0 });
 
-    // Submit EXPIRED 2 -> available 18, damaged 2 -> Cancel restores 20 available, 0 damaged
+    // Submit EXPIRED 2 (positive qtyDelta) -> available 18, damaged 2 -> Cancel restores 20 available, 0 damaged
     const expSubmit = await request(app)
       .post('/api/v1/requests')
       .set('Authorization', `Bearer ${staffToken}`)
@@ -232,10 +264,11 @@ describe('Requests & Approvals module (/api/v1/requests)', () => {
         type: 'EXPIRED',
         locationId: mainWarehouseId,
         itemId,
-        qtyDelta: -2,
+        qtyDelta: 2,
         reasonCode: 'EXPIRED_SHELF',
       });
     expect(expSubmit.status).toBe(201);
+    expect(expSubmit.body.data.qtyDelta).toBe(2);
     expect(await getBalance(itemId)).toMatchObject({ onHand: 18, available: 18, damaged: 2 });
 
     const cancelRes = await request(app)
@@ -246,7 +279,7 @@ describe('Requests & Approvals module (/api/v1/requests)', () => {
     expect(cancelRes.body.data.status).toBe('CANCELLED');
     expect(await getBalance(itemId)).toMatchObject({ onHand: 20, available: 20, damaged: 0 });
 
-    // Submit DAMAGE 3 -> Approve writes it off (17 available, 0 damaged)
+    // Submit DAMAGE 3 (positive qtyDelta) -> Approve writes it off (17 available, 0 damaged)
     const dmgApproveSubmit = await request(app)
       .post('/api/v1/requests')
       .set('Authorization', `Bearer ${staffToken}`)
@@ -255,19 +288,29 @@ describe('Requests & Approvals module (/api/v1/requests)', () => {
         type: 'DAMAGE',
         locationId: mainWarehouseId,
         itemId,
-        qtyDelta: -3,
+        qtyDelta: 3,
         reasonCode: 'BROKEN_IN_HANDLING',
       });
     expect(dmgApproveSubmit.status).toBe(201);
+    expect(dmgApproveSubmit.body.data.qtyDelta).toBe(3);
     expect(await getBalance(itemId)).toMatchObject({ onHand: 17, available: 17, damaged: 3 });
 
+    const dmgApproveId = dmgApproveSubmit.body.data.id as string;
     const approveDmg = await request(app)
-      .post(`/api/v1/requests/${dmgApproveSubmit.body.data.id as string}/decision`)
+      .post(`/api/v1/requests/${dmgApproveId}/decision`)
       .set('Authorization', `Bearer ${adminToken}`)
       .set('Idempotency-Key', crypto.randomUUID())
       .send({ decision: 'APPROVE', comment: 'Written off' });
     expect(approveDmg.status).toBe(200);
     expect(await getBalance(itemId)).toMatchObject({ onHand: 17, available: 17, damaged: 0 });
+
+    // C4.9: Audit logs recorded for request creation and decision
+    const audits = await prisma.auditLog.findMany({
+      where: { entity: 'request', entityId: dmgApproveId },
+    });
+    expect(audits.map((a) => a.action)).toEqual(
+      expect.arrayContaining(['REQUEST_CREATED', 'REQUEST_DECIDED']),
+    );
   });
 
   it('links admin-created item on NEW_ITEM approval (R6) and rejects concurrent double-approval', async () => {

@@ -3,6 +3,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { app } from '../../app.js';
 import { prisma } from '../../lib/db.js';
+import { formatDateInTimeZone, getDashboardSummary } from './service.js';
 
 describe('Dashboard & CSV Reports (/api/v1/dashboard, /api/v1/reports)', () => {
   let adminToken = '';
@@ -85,6 +86,17 @@ describe('Dashboard & CSV Reports (/api/v1/dashboard, /api/v1/reports)', () => {
       .get(`/api/v1/dashboard/summary?locationId=${mainWarehouseId}`)
       .set('Authorization', `Bearer ${adminToken}`);
     expect(filteredRes.status).toBe(200);
+
+    // R11: Company timezone grouping shifts UTC boundary dates (19:00 UTC -> next day in Asia/Kolkata +05:30)
+    const utcTimestamp = new Date('2026-12-14T19:00:00.000Z');
+    expect(formatDateInTimeZone(utcTimestamp, 'UTC')).toBe('2026-12-14');
+    expect(formatDateInTimeZone(utcTimestamp, 'Asia/Kolkata')).toBe('2026-12-15');
+
+    const istSummary = await getDashboardSummary(undefined, 'Asia/Kolkata');
+    expect(istSummary.movementsByDay).toHaveLength(7);
+    expect(istSummary.movementsByDay[6]?.date).toBe(
+      formatDateInTimeZone(new Date(), 'Asia/Kolkata'),
+    );
   });
 
   it('exports stock, movements, and low-stock CSVs with exportData permission and location scope', async () => {
@@ -94,12 +106,27 @@ describe('Dashboard & CSV Reports (/api/v1/dashboard, /api/v1/reports)', () => {
       .set('Authorization', `Bearer ${staffToken}`);
     expect(forbiddenStock.status).toBe(403);
 
-    // Exporter staff querying unassigned Store A gets 403 LOCATION_FORBIDDEN
-    const forbiddenLoc = await request(app)
-      .get(`/api/v1/reports/stock.csv?locationId=${storeAId}`)
+    // Exporter staff querying unassigned Store A gets 403 LOCATION_FORBIDDEN across all CSV endpoints
+    for (const endpoint of ['stock.csv', 'movements.csv', 'low-stock.csv']) {
+      const forbiddenLoc = await request(app)
+        .get(`/api/v1/reports/${endpoint}?locationId=${storeAId}`)
+        .set('Authorization', `Bearer ${exporterStaffToken}`);
+      expect(forbiddenLoc.status).toBe(403);
+      expect(forbiddenLoc.body.error.code).toBe('LOCATION_FORBIDDEN');
+    }
+
+    // Exporter staff querying without locationId only sees WH-MAIN (never Store A)
+    const scopedMovements = await request(app)
+      .get('/api/v1/reports/movements.csv')
       .set('Authorization', `Bearer ${exporterStaffToken}`);
-    expect(forbiddenLoc.status).toBe(403);
-    expect(forbiddenLoc.body.error.code).toBe('LOCATION_FORBIDDEN');
+    expect(scopedMovements.status).toBe(200);
+    expect(scopedMovements.text).not.toContain('Store A');
+
+    const scopedLowStock = await request(app)
+      .get('/api/v1/reports/low-stock.csv')
+      .set('Authorization', `Bearer ${exporterStaffToken}`);
+    expect(scopedLowStock.status).toBe(200);
+    expect(scopedLowStock.text).not.toContain('Store A');
 
     // Exporter staff querying allowed location succeeds
     const stockCsv = await request(app)

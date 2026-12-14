@@ -232,6 +232,19 @@ describe('Users module & immediate session invalidation (/api/v1/users)', () => 
       .send({ identifier: email, password: resetTemp });
     expect(loginWithReset.status).toBe(200);
     expect(loginWithReset.body.data.user.mustChangePassword).toBe(true);
+
+    // C4.9: Audit logs exist for user lifecycle
+    const userAudits = await prisma.auditLog.findMany({
+      where: { entity: 'user', entityId: createdId },
+    });
+    expect(userAudits.map((a) => a.action)).toEqual(
+      expect.arrayContaining([
+        'USER_CREATED',
+        'USER_FORCE_LOGOUT',
+        'USER_UPDATED',
+        'USER_PASSWORD_RESET',
+      ]),
+    );
   });
 
   it('returns 404 NOT_FOUND for unknown user ID', async () => {

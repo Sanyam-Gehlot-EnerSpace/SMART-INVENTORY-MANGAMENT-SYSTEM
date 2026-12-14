@@ -123,6 +123,13 @@ describe('Transfers module (/api/v1/transfers)', () => {
     const destStock = await getLocationSummary(itemId, storeAId);
     expect(destStock?.onHand).toBe(10);
     expect(destStock?.inTransit).toBe(0);
+
+    const trfAudits = await prisma.auditLog.findMany({
+      where: { entity: 'transfer', entityId: transferId },
+    });
+    expect(trfAudits.map((a) => a.action)).toEqual(
+      expect.arrayContaining(['TRANSFER_CREATED', 'TRANSFER_RECEIVED']),
+    );
   });
 
   it('requires approval above transferApprovalQty, handles rejection, short-receive MISMATCH, and ADJUST_SOURCE / ACCEPT resolution', async () => {
