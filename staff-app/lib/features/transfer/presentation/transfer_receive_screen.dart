@@ -231,9 +231,19 @@ class _TransferReceiveScreenState extends ConsumerState<TransferReceiveScreen> {
                           ),
                         ),
                         const SizedBox(height: AppSpace.xl),
-                        PillButton(
-                          label: 'Confirm Receipt',
-                          onPressed: isOffline ? null : _confirmReceive,
+                        ListenableBuilder(
+                          listenable: ref.watch(undoSendServiceProvider),
+                          builder: (context, _) {
+                            final undo = ref.read(undoSendServiceProvider);
+                            final busy = undo.hasPending || undo.isSending;
+                            return PillButton(
+                              label: 'Confirm Receipt',
+                              isLoading: undo.isSending,
+                              onPressed: isOffline || busy
+                                  ? null
+                                  : _confirmReceive,
+                            );
+                          },
                         ),
                       ],
                     ),

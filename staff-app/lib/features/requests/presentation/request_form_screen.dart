@@ -70,6 +70,29 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
   bool _submitting = false;
   String? _errorMessage;
   String? _pendingIdempotencyKey;
+  String _lastNote = '';
+  String _lastNewName = '';
+  String _lastNewBarcode = '';
+
+  void _invalidateIdempotencyKey() {
+    _pendingIdempotencyKey = null;
+  }
+
+  void _syncTextTracking() {
+    _lastNote = _noteController.text;
+    _lastNewName = _newNameController.text;
+    _lastNewBarcode = _newBarcodeController.text;
+  }
+
+  void _onBodyTextChanged() {
+    if (_noteController.text == _lastNote &&
+        _newNameController.text == _lastNewName &&
+        _newBarcodeController.text == _lastNewBarcode) {
+      return;
+    }
+    _syncTextTracking();
+    _invalidateIdempotencyKey();
+  }
 
   static const _draftKey = 'request_new';
 
@@ -89,6 +112,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
         _qty = draft['qty'] as num? ?? 1;
         _newNameController.text = draft['newName'] as String? ?? '';
         _newBarcodeController.text = draft['newBarcode'] as String? ?? '';
+        _syncTextTracking();
       });
     } catch (_) {}
   }
@@ -125,6 +149,10 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
     if (widget.initialBarcode != null) {
       _newBarcodeController.text = widget.initialBarcode!;
     }
+    _syncTextTracking();
+    _noteController.addListener(_onBodyTextChanged);
+    _newNameController.addListener(_onBodyTextChanged);
+    _newBarcodeController.addListener(_onBodyTextChanged);
     if (widget.initialSku != null && widget.initialSku!.isNotEmpty) {
       _skuController.text = widget.initialSku!;
       Future.microtask(() => _lookupItem(widget.initialSku!));
@@ -187,6 +215,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
             _newUnitId = existing.newItem!.unitId;
             _newBarcodeController.text = existing.newItem!.barcode ?? '';
           }
+          _syncTextTracking();
         });
       }
 
@@ -210,7 +239,12 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
     setState(() => _errorMessage = null);
     try {
       final res = await ref.read(itemsRepositoryProvider).lookupByCode(code);
-      if (mounted) setState(() => _item = res.item);
+      if (mounted) {
+        setState(() {
+          if (_item?.id != res.item.id) _invalidateIdempotencyKey();
+          _item = res.item;
+        });
+      }
     } on ApiException catch (e) {
       if (mounted) setState(() => _errorMessage = e.friendlyMessage);
     }
@@ -229,7 +263,10 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
     try {
       final url = await ref.read(requestsRepositoryProvider).uploadPhoto(path);
       if (mounted) {
-        setState(() => _photoUrls.add(url));
+        setState(() {
+          _photoUrls.add(url);
+          _invalidateIdempotencyKey();
+        });
       }
     } on ApiException catch (e) {
       if (mounted) setState(() => _errorMessage = e.friendlyMessage);
@@ -406,7 +443,10 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                           selected: _type == t,
                           onSelected: (_) {
                             AppTheme.hapticTap();
-                            setState(() => _type = t);
+                            setState(() {
+                              _type = t;
+                              _invalidateIdempotencyKey();
+                            });
                             _saveDraft();
                           },
                         );
@@ -436,8 +476,10 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                                   ),
                                 )
                                 .toList(),
-                            onChanged: (v) =>
-                                setState(() => _newCategoryId = v),
+                            onChanged: (v) => setState(() {
+                              _newCategoryId = v;
+                              _invalidateIdempotencyKey();
+                            }),
                           ),
                           const SizedBox(height: AppSpace.md),
                           DropdownButtonFormField<String>(
@@ -452,7 +494,10 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                                   ),
                                 )
                                 .toList(),
-                            onChanged: (v) => setState(() => _newUnitId = v),
+                            onChanged: (v) => setState(() {
+                              _newUnitId = v;
+                              _invalidateIdempotencyKey();
+                            }),
                           ),
                           const SizedBox(height: AppSpace.md),
                           AppTextField(
@@ -514,7 +559,10 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                                   label: const Text('Decrease (-)'),
                                   selected: !_isPositiveAdjustment,
                                   onSelected: (_) => setState(
-                                    () => _isPositiveAdjustment = false,
+                                    () {
+                                      _isPositiveAdjustment = false;
+                                      _invalidateIdempotencyKey();
+                                    },
                                   ),
                                 ),
                                 const SizedBox(width: AppSpace.sm),
@@ -522,7 +570,10 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                                   label: const Text('Increase (+)'),
                                   selected: _isPositiveAdjustment,
                                   onSelected: (_) => setState(
-                                    () => _isPositiveAdjustment = true,
+                                    () {
+                                      _isPositiveAdjustment = true;
+                                      _invalidateIdempotencyKey();
+                                    },
                                   ),
                                 ),
                               ],
@@ -540,7 +591,10 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                               QtyStepper(
                                 value: _qty,
                                 min: 1,
-                                onChanged: (v) => setState(() => _qty = v),
+                                onChanged: (v) => setState(() {
+                                  _qty = v;
+                                  _invalidateIdempotencyKey();
+                                }),
                               ),
                             ],
                           ),
@@ -562,9 +616,10 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                           return ChoiceChip(
                             label: Text(r.label),
                             selected: _selectedReasonCode == r.code,
-                            onSelected: (sel) => setState(
-                              () => _selectedReasonCode = sel ? r.code : null,
-                            ),
+                            onSelected: (sel) => setState(() {
+                              _selectedReasonCode = sel ? r.code : null;
+                              _invalidateIdempotencyKey();
+                            }),
                           );
                         }).toList(),
                       ),

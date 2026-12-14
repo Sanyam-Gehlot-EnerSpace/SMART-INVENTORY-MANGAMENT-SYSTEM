@@ -439,9 +439,19 @@ class _IssueScreenState extends ConsumerState<IssueScreen> {
               hint: 'Dispatched to counter',
             ),
             const SizedBox(height: AppSpace.xl),
-            PillButton(
-              label: 'Confirm Issue',
-              onPressed: isOffline || _lines.isEmpty ? null : _confirmIssue,
+            ListenableBuilder(
+              listenable: ref.watch(undoSendServiceProvider),
+              builder: (context, _) {
+                final undo = ref.read(undoSendServiceProvider);
+                final busy = undo.hasPending || undo.isSending;
+                return PillButton(
+                  label: 'Confirm Issue',
+                  isLoading: undo.isSending,
+                  onPressed: isOffline || _lines.isEmpty || busy
+                      ? null
+                      : _confirmIssue,
+                );
+              },
             ),
           ],
         ),

@@ -269,12 +269,22 @@ class _TransferSendScreenState extends ConsumerState<TransferSendScreen> {
               ),
             ),
             const SizedBox(height: AppSpace.xl),
-            PillButton(
-              label: 'Send Transfer',
-              onPressed:
-                  !isOffline && _toLocationId != null && _lines.isNotEmpty
+            ListenableBuilder(
+              listenable: ref.watch(undoSendServiceProvider),
+              builder: (context, _) {
+                final undo = ref.read(undoSendServiceProvider);
+                final busy = undo.hasPending || undo.isSending;
+                return PillButton(
+                  label: 'Send Transfer',
+                  isLoading: undo.isSending,
+                  onPressed: !isOffline &&
+                          !busy &&
+                          _toLocationId != null &&
+                          _lines.isNotEmpty
                       ? _confirmSend
                       : null,
+                );
+              },
             ),
           ],
         ),

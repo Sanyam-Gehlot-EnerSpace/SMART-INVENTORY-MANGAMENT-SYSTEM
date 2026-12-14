@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:staff_app/core/models/location.dart';
 import 'package:staff_app/core/models/master_data.dart';
+import 'package:staff_app/core/network/api_exception.dart';
 import 'package:staff_app/core/storage/app_database.dart';
 import 'package:staff_app/core/storage/draft_repository.dart';
 import 'package:staff_app/core/storage/token_storage.dart';
@@ -325,6 +326,117 @@ void main() {
         newItem: null,
       ),
     ).called(1);
+  });
+
+  testWidgets(
+      'RequestFormScreen generates new Idempotency-Key after edit following error (R10)',
+      (tester) async {
+    final mockItems = _MockItemsRepository();
+    final mockReq = _MockRequestsRepository();
+    final seenKeys = <String>[];
+    var attempts = 0;
+
+    when(() => mockItems.getSettings()).thenAnswer(
+      (_) async => const AppSettings(
+        transferApprovalQty: 20,
+        adjustmentApprovalQty: 5,
+        photoRequiredAboveQty: 5,
+        reasonCodes: [],
+      ),
+    );
+    when(() => mockItems.listCategories()).thenAnswer(
+      (_) async => const [Category(id: 'cat-1', name: 'Power Tools')],
+    );
+    when(() => mockReq.listUnits()).thenAnswer(
+      (_) async => const [UnitModel(id: 'unit-1', name: 'Piece', symbol: 'pcs')],
+    );
+    when(() => mockItems.lookupByCode('SKU-001'))
+        .thenAnswer((_) async => _lookup);
+    when(
+      () => mockReq.createRequest(
+        type: 'DAMAGE',
+        locationId: 'loc-1',
+        itemId: 'item-1',
+        qtyDelta: 1,
+        reasonCode: any(named: 'reasonCode'),
+        note: any(named: 'note'),
+        photoUrls: any(named: 'photoUrls'),
+        newItem: null,
+        idempotencyKey: any(named: 'idempotencyKey'),
+      ),
+    ).thenAnswer((inv) async {
+      attempts++;
+      seenKeys.add(inv.namedArguments[#idempotencyKey] as String);
+      if (attempts <= 2) {
+        throw const ApiException(
+          statusCode: 500,
+          code: 'SERVER_ERROR',
+          message: 'Transient failure',
+        );
+      }
+      return InventoryRequest(
+        id: 'req-ok',
+        type: 'DAMAGE',
+        status: 'PENDING',
+        locationId: 'loc-1',
+        photoUrls: const [],
+        createdAt: DateTime(2026, 12, 14),
+      );
+    });
+
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_MockAuthRepository()),
+          tokenStorageProvider.overrideWithValue(_MockTokenStorage()),
+          authControllerProvider.overrideWith(_TestAuthController.new),
+          itemsRepositoryProvider.overrideWithValue(mockItems),
+          requestsRepositoryProvider.overrideWithValue(mockReq),
+          draftRepositoryProvider.overrideWithValue(DraftRepository(db)),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const RequestFormScreen(
+            initialType: 'DAMAGE',
+            initialSku: 'SKU-001',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final submitBtn = find.widgetWithText(PillButton, 'Submit Request');
+    Future<void> tapSubmit() async {
+      await tester.drag(find.byType(ListView), const Offset(0, -400));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(submitBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(submitBtn);
+      await tester.pumpAndSettle();
+    }
+
+    await tapSubmit();
+
+    // Retrying without edits reuses the same key.
+    await tapSubmit();
+    expect(seenKeys.length, 2);
+    expect(seenKeys[1], seenKeys[0]);
+
+    // Editing note invalidates the pending key so next submit uses a fresh key.
+    final noteField = find.descendant(
+      of: find.byType(AppTextField),
+      matching: find.byType(TextField),
+    );
+    await tester.ensureVisible(noteField);
+    await tester.enterText(noteField, 'Updated note after error');
+    await tester.pumpAndSettle();
+
+    await tapSubmit();
+
+    expect(seenKeys.length, 3);
+    expect(seenKeys[2], isNot(seenKeys[0]));
   });
 
   testWidgets('MyRequestsScreen supports cancel and shows Resubmit for SENT_BACK',

@@ -349,14 +349,23 @@ class _BinMoveScreenState extends ConsumerState<BinMoveScreen> {
               ),
             ),
             const SizedBox(height: AppSpace.xl),
-            PillButton(
-              label: 'Move Stock',
-              onPressed: !isOffline &&
-                      _item != null &&
-                      _fromBinId != null &&
-                      _toBinId != null
-                  ? _confirmMove
-                  : null,
+            ListenableBuilder(
+              listenable: ref.watch(undoSendServiceProvider),
+              builder: (context, _) {
+                final undo = ref.read(undoSendServiceProvider);
+                final busy = undo.hasPending || undo.isSending;
+                return PillButton(
+                  label: 'Move Stock',
+                  isLoading: undo.isSending,
+                  onPressed: !isOffline &&
+                          !busy &&
+                          _item != null &&
+                          _fromBinId != null &&
+                          _toBinId != null
+                      ? _confirmMove
+                      : null,
+                );
+              },
             ),
           ],
         ),

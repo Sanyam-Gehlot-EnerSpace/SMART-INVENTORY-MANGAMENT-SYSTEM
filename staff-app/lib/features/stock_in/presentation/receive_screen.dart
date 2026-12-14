@@ -460,9 +460,17 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                 ),
               ),
               const SizedBox(height: AppSpace.lg),
-              PillButton(
-                label: 'Confirm Receipt',
-                onPressed: isOffline ? null : _confirmReceipt,
+              ListenableBuilder(
+                listenable: ref.watch(undoSendServiceProvider),
+                builder: (context, _) {
+                  final undo = ref.read(undoSendServiceProvider);
+                  final busy = undo.hasPending || undo.isSending;
+                  return PillButton(
+                    label: 'Confirm Receipt',
+                    isLoading: undo.isSending,
+                    onPressed: isOffline || busy ? null : _confirmReceipt,
+                  );
+                },
               ),
               const SizedBox(height: AppSpace.sm),
               PillButton(

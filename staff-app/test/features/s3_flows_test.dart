@@ -164,6 +164,12 @@ void main() {
     await tester.pump();
 
     expect(undo.hasPending, isTrue);
+    final confirmBtn = tester.widget<PillButton>(
+      find.widgetWithText(PillButton, 'Confirm Receipt'),
+    );
+    expect(confirmBtn.onPressed, isNull);
+    await tester.tap(find.widgetWithText(PillButton, 'Confirm Receipt'));
+    await tester.pump();
     await undo.flushNow();
 
     verify(
