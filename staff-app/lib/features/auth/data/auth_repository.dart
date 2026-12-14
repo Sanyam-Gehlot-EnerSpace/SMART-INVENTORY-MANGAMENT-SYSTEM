@@ -1,0 +1,110 @@
+import 'package:dio/dio.dart';
+
+import '../../../core/models/location.dart';
+import '../../../core/network/api_exception.dart';
+import '../../../core/storage/token_storage.dart';
+import '../domain/user.dart';
+
+abstract class AuthRepository {
+  Future<User> login({required String identifier, required String password});
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  });
+  Future<User> getMe();
+  Future<List<Location>> getLocations();
+  Future<void> logout();
+}
+
+class RemoteAuthRepository implements AuthRepository {
+  RemoteAuthRepository({
+    required this.dio,
+    required this.tokenStorage,
+  });
+
+  final Dio dio;
+  final TokenStorage tokenStorage;
+
+  @override
+  Future<User> login({
+    required String identifier,
+    required String password,
+  }) async {
+    try {
+      final response = await dio.post<Map<String, dynamic>>(
+        '/auth/login',
+        data: {
+          'identifier': identifier.trim(),
+          'password': password,
+        },
+      );
+      final data = response.data?['data'] as Map<String, dynamic>;
+      final accessToken = data['accessToken'] as String;
+      final refreshToken = data['refreshToken'] as String?;
+      await tokenStorage.saveTokens(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+      );
+      return User.fromJson(data['user'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  @override
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    try {
+      await dio.post<void>(
+        '/auth/change-password',
+        data: {
+          'currentPassword': currentPassword,
+          'newPassword': newPassword,
+        },
+      );
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  @override
+  Future<User> getMe() async {
+    try {
+      final response = await dio.get<Map<String, dynamic>>('/auth/me');
+      final data = response.data?['data'] as Map<String, dynamic>;
+      return User.fromJson(data);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  @override
+  Future<List<Location>> getLocations() async {
+    try {
+      final response = await dio.get<Map<String, dynamic>>('/locations');
+      final list = response.data?['data'] as List<dynamic>? ?? const [];
+      return list
+          .map((item) => Location.fromJson(item as Map<String, dynamic>))
+          .toList();
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  @override
+  Future<void> logout() async {
+    try {
+      final refreshToken = await tokenStorage.getRefreshToken();
+      await dio.post<void>(
+        '/auth/logout',
+        data: refreshToken != null ? {'refreshToken': refreshToken} : null,
+      );
+    } catch (_) {
+      // Clear local session regardless of server/network result.
+    } finally {
+      await tokenStorage.clearAll();
+    }
+  }
+}

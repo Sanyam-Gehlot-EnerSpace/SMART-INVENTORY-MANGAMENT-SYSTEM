@@ -1,41 +1,43 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-final _router = GoRouter(
-  routes: [
-    GoRoute(
-      path: '/',
-      builder: (context, state) => const _ShellPlaceholder(),
-    ),
-  ],
-);
+import 'core/router/app_router.dart';
+import 'core/theme/app_theme.dart';
+import 'features/auth/presentation/auth_controller.dart';
 
 void main() {
   runApp(const ProviderScope(child: StaffApp()));
 }
 
-class StaffApp extends StatelessWidget {
-  const StaffApp({super.key});
+class StaffApp extends ConsumerStatefulWidget {
+  const StaffApp({super.key, this.checkSessionOnStart = true});
+
+  final bool checkSessionOnStart;
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp.router(
-      title: 'Smart Inventory Staff',
-      routerConfig: _router,
-      theme: ThemeData(useMaterial3: true),
-    );
-  }
+  ConsumerState<StaffApp> createState() => _StaffAppState();
 }
 
-class _ShellPlaceholder extends StatelessWidget {
-  const _ShellPlaceholder();
+class _StaffAppState extends ConsumerState<StaffApp> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.checkSessionOnStart) {
+      Future.microtask(
+        () => ref.read(authControllerProvider.notifier).checkSession(),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Smart Inventory Staff')),
-      body: const Center(child: Text('Staff app shell ready.')),
+    final router = ref.watch(routerProvider);
+    return MaterialApp.router(
+      title: 'Smart Inventory Staff',
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      themeMode: ThemeMode.system,
+      routerConfig: router,
     );
   }
 }
