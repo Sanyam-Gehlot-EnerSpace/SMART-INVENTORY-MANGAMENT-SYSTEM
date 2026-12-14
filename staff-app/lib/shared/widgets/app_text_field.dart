@@ -6,6 +6,7 @@ class AppTextField extends StatefulWidget {
     required this.controller,
     required this.label,
     this.hint,
+    this.errorText,
     this.prefixIcon,
     this.obscureText = false,
     this.keyboardType,
@@ -18,6 +19,7 @@ class AppTextField extends StatefulWidget {
   final TextEditingController controller;
   final String label;
   final String? hint;
+  final String? errorText;
   final IconData? prefixIcon;
   final bool obscureText;
   final TextInputType? keyboardType;
@@ -52,6 +54,7 @@ class _AppTextFieldState extends State<AppTextField> {
       decoration: InputDecoration(
         labelText: widget.label,
         hintText: widget.hint,
+        errorText: widget.errorText,
         prefixIcon: widget.prefixIcon != null ? Icon(widget.prefixIcon) : null,
         suffixIcon: widget.obscureText
             ? IconButton(

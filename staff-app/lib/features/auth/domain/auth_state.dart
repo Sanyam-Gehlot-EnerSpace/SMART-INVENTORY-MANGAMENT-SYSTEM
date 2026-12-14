@@ -17,6 +17,7 @@ class AuthState {
     this.selectedLocation,
     this.isLoading = false,
     this.errorMessage,
+    this.fieldErrors = const {},
   });
 
   final AuthStatus status;
@@ -25,6 +26,7 @@ class AuthState {
   final Location? selectedLocation;
   final bool isLoading;
   final String? errorMessage;
+  final Map<String, String> fieldErrors;
 
   AuthState copyWith({
     AuthStatus? status,
@@ -34,6 +36,7 @@ class AuthState {
     bool clearSelectedLocation = false,
     bool? isLoading,
     String? errorMessage,
+    Map<String, String>? fieldErrors,
     bool clearError = false,
   }) {
     return AuthState(
@@ -45,6 +48,7 @@ class AuthState {
           : (selectedLocation ?? this.selectedLocation),
       isLoading: isLoading ?? this.isLoading,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      fieldErrors: clearError ? const {} : (fieldErrors ?? this.fieldErrors),
     );
   }
 }

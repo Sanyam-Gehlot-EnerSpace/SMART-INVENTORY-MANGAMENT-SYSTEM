@@ -120,6 +120,7 @@ class AuthController extends Notifier<AuthState> {
         status: AuthStatus.unauthenticated,
         isLoading: false,
         errorMessage: e.friendlyMessage,
+        fieldErrors: e.fieldErrors,
       );
       return false;
     }
@@ -147,6 +148,7 @@ class AuthController extends Notifier<AuthState> {
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.friendlyMessage,
+        fieldErrors: e.fieldErrors,
       );
       return false;
     }
