@@ -22,7 +22,13 @@ locationsRouter.get('/', async (req, res, next) => {
   try {
     const pagination = parsePagination(req.query as Record<string, unknown>);
     const q = typeof req.query.q === 'string' ? req.query.q : undefined;
-    const result = await masterDataService.listLocations({ ...pagination, q }, req.user!);
+    const purpose =
+      req.locationPurpose ??
+      (typeof req.query.purpose === 'string' ? req.query.purpose : undefined);
+    const result = await masterDataService.listLocations(
+      { ...pagination, q, purpose },
+      req.user!,
+    );
     sendList(res, result.data, result.meta);
   } catch (err) {
     next(err);

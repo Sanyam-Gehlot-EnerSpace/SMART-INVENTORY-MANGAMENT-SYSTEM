@@ -6,6 +6,7 @@ import express from 'express';
 import * as OpenApiValidator from 'express-openapi-validator';
 import helmet from 'helmet';
 import { env } from './config/env.js';
+import { AppError } from './lib/errors.js';
 import { sendData } from './lib/respond.js';
 import { openApiBearerAuthHandler } from './middleware/auth.js';
 import { errorHandler } from './middleware/error.js';
@@ -80,6 +81,25 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
   // Rate-limit /auth/refresh before OpenAPI response validation since /auth/refresh
   // in openapi.yaml only declares 200 and 401 response schemas.
   app.use('/api/v1/auth/refresh', createAuthRateLimiter(authOptions));
+
+  // Support R1 (`GET /locations?purpose=destination`) while keeping strict OpenAPI query
+  // validation active on all other endpoints without modifying frozen docs/api/openapi.yaml.
+  app.get('/api/v1/locations', (req, _res, next) => {
+    const purpose = req.query.purpose;
+    if (purpose !== undefined) {
+      if (purpose !== 'destination') {
+        next(
+          new AppError(400, 'VALIDATION_ERROR', 'Invalid purpose query parameter', [
+            { field: 'purpose', message: 'Supported value: destination' },
+          ]),
+        );
+        return;
+      }
+      req.locationPurpose = 'destination';
+      delete req.query.purpose;
+    }
+    next();
+  });
 
   app.use(
     OpenApiValidator.middleware({

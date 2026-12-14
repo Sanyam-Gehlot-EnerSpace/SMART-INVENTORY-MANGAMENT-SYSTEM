@@ -62,15 +62,23 @@ function serializeUnit(unit: { id: string; name: string; symbol: string }) {
 }
 
 export async function listLocations(
-  params: { page: number; limit: number; skip: number; q?: string },
+  params: {
+    page: number;
+    limit: number;
+    skip: number;
+    q?: string;
+    purpose?: string;
+  },
   user: AuthUser,
 ) {
-  const allowedLocationIds = getAllowedLocationIds(user);
+  const isDestinationLookup = params.purpose === 'destination';
+  const allowedLocationIds = isDestinationLookup ? null : getAllowedLocationIds(user);
   const { rows, total } = await repo.listLocations({
     skip: params.skip,
     limit: params.limit,
     q: params.q,
     allowedLocationIds,
+    activeOnly: isDestinationLookup,
   });
 
   return {

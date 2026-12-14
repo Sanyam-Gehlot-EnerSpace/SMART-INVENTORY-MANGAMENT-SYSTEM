@@ -29,6 +29,7 @@ declare module 'express-serve-static-core' {
   interface Request {
     user?: AuthUser;
     authErrorCode?: string;
+    locationPurpose?: string;
     idempotency?: {
       key: string;
       requestHash: string;

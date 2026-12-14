@@ -62,6 +62,32 @@ describe('Master data module (/locations, /categories, /brands, /units)', () => 
     expect(staffRes.status).toBe(200);
     const staffIds = (staffRes.body.data as Array<{ id: string }>).map((l) => l.id);
     expect(staffIds).toEqual([mainWarehouseId]);
+
+    // R1: ?purpose=destination returns all active locations to staff (excluding inactive)
+    const inactiveLoc = await prisma.location.create({
+      data: {
+        name: `Inactive-${Date.now()}`,
+        code: `INACT-${Date.now()}`,
+        type: 'STORE',
+        active: false,
+      },
+    });
+    createdLocationIds.push(inactiveLoc.id);
+
+    const destRes = await request(app)
+      .get('/api/v1/locations?purpose=destination')
+      .set('Authorization', `Bearer ${staffToken}`);
+    expect(destRes.status).toBe(200);
+    const destIds = (destRes.body.data as Array<{ id: string }>).map((l) => l.id);
+    expect(destIds).toContain(mainWarehouseId);
+    expect(destIds).toContain(storeAId);
+    expect(destIds).not.toContain(inactiveLoc.id);
+
+    const badPurpose = await request(app)
+      .get('/api/v1/locations?purpose=invalid')
+      .set('Authorization', `Bearer ${staffToken}`);
+    expect(badPurpose.status).toBe(400);
+    expect(badPurpose.body.error.code).toBe('VALIDATION_ERROR');
   });
 
   it('creates and updates locations and bins as admin, enforcing RBAC and location scope', async () => {

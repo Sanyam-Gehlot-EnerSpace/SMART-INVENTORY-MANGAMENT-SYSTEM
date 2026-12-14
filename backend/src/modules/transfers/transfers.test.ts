@@ -260,4 +260,64 @@ describe('Transfers module (/api/v1/transfers)', () => {
     const totalAfterAccept = whAfterAccept.reduce((acc, b) => acc + Number(b.onHand), 0);
     expect(totalAfterAccept).toBe(27);
   });
+
+  it('prevents overselling under concurrent transfer creation and concurrent transfer approval', async () => {
+    const itemId = await createItemWithWhStock(10);
+
+    // 4 concurrent transfers of qty 4 against 10 onHand -> 2 succeed, 2 fail 409 INSUFFICIENT_STOCK
+    const concurrentCreates = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        request(app)
+          .post('/api/v1/transfers')
+          .set('Authorization', `Bearer ${staffToken}`)
+          .set('Idempotency-Key', crypto.randomUUID())
+          .send({
+            fromLocationId: mainWarehouseId,
+            toLocationId: storeAId,
+            lines: [{ itemId, qty: 4 }],
+          }),
+      ),
+    );
+    expect(concurrentCreates.filter((r) => r.status === 201)).toHaveLength(2);
+    const failedCreates = concurrentCreates.filter((r) => r.status === 409);
+    expect(failedCreates).toHaveLength(2);
+    for (const f of failedCreates) {
+      expect(f.body.error.code).toBe('INSUFFICIENT_STOCK');
+    }
+    expect((await getLocationSummary(itemId, mainWarehouseId))?.onHand).toBe(2);
+
+    // Concurrent approval of a single PENDING_APPROVAL transfer posts once
+    const largeItemId = await createItemWithWhStock(30);
+    const pendingTrf = await request(app)
+      .post('/api/v1/transfers')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({
+        fromLocationId: mainWarehouseId,
+        toLocationId: storeAId,
+        lines: [{ itemId: largeItemId, qty: 25 }],
+      });
+    expect(pendingTrf.status).toBe(201);
+    const pendingId = pendingTrf.body.data.id as string;
+
+    const [a1, a2] = await Promise.all([
+      request(app)
+        .post(`/api/v1/transfers/${pendingId}/decision`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('Idempotency-Key', crypto.randomUUID())
+        .send({ decision: 'APPROVE' }),
+      request(app)
+        .post(`/api/v1/transfers/${pendingId}/decision`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('Idempotency-Key', crypto.randomUUID())
+        .send({ decision: 'APPROVE' }),
+    ]);
+
+    expect([a1.status, a2.status].sort((x, y) => x - y)).toEqual([200, 409]);
+    expect(await getLocationSummary(largeItemId, mainWarehouseId)).toMatchObject({
+      onHand: 5,
+      reserved: 0,
+      available: 5,
+    });
+  });
 });

@@ -6,9 +6,11 @@ export async function listLocations(params: {
   limit: number;
   q?: string;
   allowedLocationIds: string[] | null;
+  activeOnly?: boolean;
 }) {
   const query = params.q?.trim();
   const where: Prisma.LocationWhereInput = {
+    ...(params.activeOnly ? { active: true } : {}),
     ...(params.allowedLocationIds !== null
       ? { id: { in: params.allowedLocationIds } }
       : {}),

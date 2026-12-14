@@ -270,8 +270,11 @@ describe('Requests & Approvals module (/api/v1/requests)', () => {
     expect(await getBalance(itemId)).toMatchObject({ onHand: 17, available: 17, damaged: 0 });
   });
 
-  it('creates a new item upon NEW_ITEM request approval', async () => {
+  it('links admin-created item on NEW_ITEM approval (R6) and rejects concurrent double-approval', async () => {
     const suffix = Date.now();
+    const barcode = `66${String(suffix).slice(-11)}`;
+    const itemName = `Requested Gloves ${suffix}`;
+
     const newItemReq = await request(app)
       .post('/api/v1/requests')
       .set('Authorization', `Bearer ${staffToken}`)
@@ -280,13 +283,27 @@ describe('Requests & Approvals module (/api/v1/requests)', () => {
         type: 'NEW_ITEM',
         locationId: mainWarehouseId,
         newItem: {
-          name: `Requested Gloves ${suffix}`,
+          name: itemName,
           categoryId,
           unitId,
-          barcode: `66${String(suffix).slice(-11)}`,
+          barcode,
         },
       });
     expect(newItemReq.status).toBe(201);
+
+    // R6: Admin creates item via POST /items first, then approves request
+    const createdByAdmin = await request(app)
+      .post('/api/v1/items')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        sku: `REQ-PRE-${suffix}`,
+        name: itemName,
+        barcode,
+        categoryId,
+        unitId,
+      });
+    expect(createdByAdmin.status).toBe(201);
+    const createdItemId = createdByAdmin.body.data.id as string;
 
     const approveNew = await request(app)
       .post(`/api/v1/requests/${newItemReq.body.data.id as string}/decision`)
@@ -294,6 +311,39 @@ describe('Requests & Approvals module (/api/v1/requests)', () => {
       .set('Idempotency-Key', crypto.randomUUID())
       .send({ decision: 'APPROVE' });
     expect(approveNew.status).toBe(200);
-    expect(approveNew.body.data.itemId).toBeTypeOf('string');
+    expect(approveNew.body.data.itemId).toBe(createdItemId);
+
+    // C4.5: Concurrent request approvals (distinct Idempotency-Keys) post once
+    const stockItemId = await createSeededStockItem(20);
+    const adjReq = await request(app)
+      .post('/api/v1/requests')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({
+        type: 'ADJUSTMENT',
+        locationId: mainWarehouseId,
+        itemId: stockItemId,
+        qtyDelta: -2,
+        reasonCode: 'CYCLE_COUNT_VARIANCE',
+      });
+    expect(adjReq.status).toBe(201);
+    const adjId = adjReq.body.data.id as string;
+
+    const [d1, d2] = await Promise.all([
+      request(app)
+        .post(`/api/v1/requests/${adjId}/decision`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('Idempotency-Key', crypto.randomUUID())
+        .send({ decision: 'APPROVE' }),
+      request(app)
+        .post(`/api/v1/requests/${adjId}/decision`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('Idempotency-Key', crypto.randomUUID())
+        .send({ decision: 'APPROVE' }),
+    ]);
+
+    const statuses = [d1.status, d2.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([200, 409]);
+    expect((await getBalance(stockItemId)).onHand).toBe(18);
   });
 });

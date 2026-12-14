@@ -403,6 +403,7 @@ export async function decideTransfer(
   adminUser: AuthUser,
   actor: ActorMeta & { name: string },
 ) {
+  await tx.$queryRaw`SELECT id FROM transfers WHERE id = ${id}::uuid FOR UPDATE`;
   const existing = await tx.transfer.findUnique({
     where: { id },
     include: {
@@ -508,6 +509,7 @@ export async function receiveTransfer(
   user: AuthUser,
   actor: ActorMeta & { name: string },
 ) {
+  await tx.$queryRaw`SELECT id FROM transfers WHERE id = ${id}::uuid FOR UPDATE`;
   const existing = await tx.transfer.findUnique({
     where: { id },
     include: {
@@ -614,6 +616,7 @@ export async function resolveTransfer(
   adminUser: AuthUser,
   actor: ActorMeta & { name: string },
 ) {
+  await tx.$queryRaw`SELECT id FROM transfers WHERE id = ${id}::uuid FOR UPDATE`;
   const existing = await tx.transfer.findUnique({
     where: { id },
     include: {

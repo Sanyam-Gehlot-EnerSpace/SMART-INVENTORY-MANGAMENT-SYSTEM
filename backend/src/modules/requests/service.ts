@@ -358,6 +358,7 @@ export async function resubmitRequest(
   actor: ActorMeta & { name: string },
 ) {
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM requests WHERE id = ${id}::uuid FOR UPDATE`;
     const existing = await tx.request.findUnique({
       where: { id },
       include: repo.REQUEST_INCLUDE,
@@ -457,6 +458,7 @@ export async function cancelRequest(
   user: AuthUser,
   actor: ActorMeta & { name: string },
 ) {
+  await tx.$queryRaw`SELECT id FROM requests WHERE id = ${id}::uuid FOR UPDATE`;
   const existing = await tx.request.findUnique({
     where: { id },
     include: repo.REQUEST_INCLUDE,
@@ -509,6 +511,7 @@ export async function decideRequest(
   adminUser: AuthUser,
   actor: ActorMeta & { name: string },
 ) {
+  await tx.$queryRaw`SELECT id FROM requests WHERE id = ${id}::uuid FOR UPDATE`;
   const existing = await tx.request.findUnique({
     where: { id },
     include: repo.REQUEST_INCLUDE,
@@ -661,25 +664,41 @@ export async function decideRequest(
       );
     } else if (existing.type === 'NEW_ITEM' && existing.newItem) {
       const draft = existing.newItem as unknown as NewItemDraftInput;
-      const sku = `SKU-REQ-${crypto.randomInt(100000, 999999)}`;
       const barcode = draft.barcode?.trim() || null;
-      if (barcode) {
-        const dup = await tx.item.findUnique({ where: { barcode }, select: { id: true } });
-        if (dup) {
-          throw new AppError(409, 'DUPLICATE_BARCODE', 'Barcode already exists');
-        }
+
+      // R6: admin creates item via POST /items first, then approves request.
+      // Link existing matching item if present; otherwise create as fallback.
+      const existingByBarcode = barcode
+        ? await tx.item.findUnique({ where: { barcode }, select: { id: true } })
+        : null;
+      const existingByAttributes =
+        existingByBarcode ??
+        (await tx.item.findFirst({
+          where: {
+            name: { equals: draft.name.trim(), mode: 'insensitive' },
+            categoryId: draft.categoryId,
+            unitId: draft.unitId,
+          },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true },
+        }));
+
+      if (existingByAttributes) {
+        createdNewItemId = existingByAttributes.id;
+      } else {
+        const sku = `SKU-REQ-${crypto.randomInt(100000, 999999)}`;
+        const createdItem = await tx.item.create({
+          data: {
+            sku,
+            name: draft.name.trim(),
+            barcode,
+            categoryId: draft.categoryId,
+            unitId: draft.unitId,
+            archived: false,
+          },
+        });
+        createdNewItemId = createdItem.id;
       }
-      const createdItem = await tx.item.create({
-        data: {
-          sku,
-          name: draft.name.trim(),
-          barcode,
-          categoryId: draft.categoryId,
-          unitId: draft.unitId,
-          archived: false,
-        },
-      });
-      createdNewItemId = createdItem.id;
     }
   } else if (input.decision === 'REJECT') {
     nextStatus = 'REJECTED';
