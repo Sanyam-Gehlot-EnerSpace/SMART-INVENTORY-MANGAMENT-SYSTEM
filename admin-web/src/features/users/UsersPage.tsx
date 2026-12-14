@@ -12,6 +12,7 @@ import {
   Pagination,
   SheetContent,
   Skeleton,
+  useToast,
   type BadgeVariant,
 } from '../../components/ui';
 import { useLocations } from '../warehouses';
@@ -26,6 +27,7 @@ const STATUS_VARIANT: Record<UserStatus, BadgeVariant> = {
 };
 
 export function UsersPage() {
+  const { showToast } = useToast();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const { data, isLoading, isError, error, refetch } = useUsers(
@@ -101,9 +103,10 @@ export function UsersPage() {
             <Button
               size="sm"
               variant="secondary"
-              onClick={() =>
-                void navigator.clipboard?.writeText(tempPasswordBanner.tempPassword)
-              }
+              onClick={() => {
+                void navigator.clipboard?.writeText(tempPasswordBanner.tempPassword);
+                showToast('Temporary password copied.', 'info');
+              }}
             >
               <Copy className="h-3.5 w-3.5" aria-hidden="true" />
               Copy

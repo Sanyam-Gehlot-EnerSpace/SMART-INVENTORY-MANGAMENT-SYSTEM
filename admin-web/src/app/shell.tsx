@@ -112,7 +112,7 @@ export function AppShell() {
               to="/change-password"
               aria-label="Change password"
               title="Change password"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-muted)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-card-raised)] hover:text-[var(--text-primary)]"
+              className="inline-flex h-10 w-10 max-lg:h-11 max-lg:w-11 items-center justify-center rounded-full bg-[var(--bg-muted)] text-[var(--text-secondary)] transition-all duration-[var(--dur-fast)] ease-[var(--ease-soft)] hover:bg-[var(--bg-card-raised)] hover:text-[var(--text-primary)] active:scale-[0.97]"
             >
               <KeyRound className="h-4 w-4" aria-hidden="true" />
             </Link>
@@ -167,7 +167,7 @@ export function AppShell() {
       {/* Mobile Bottom Pill Bar (<768px per DESIGN.md §5.2 & §14) */}
       <nav
         aria-label="Mobile bottom navigation"
-        className="fixed inset-x-4 bottom-3 z-40 flex items-center justify-around rounded-[var(--radius-pill)] border border-[var(--border-subtle)] bg-[var(--bg-card)]/95 p-1.5 shadow-[var(--shadow-float)] backdrop-blur-xl md:hidden"
+        className="fixed inset-x-4 bottom-3 z-40 flex items-center justify-around rounded-[var(--radius-pill)] border border-[var(--border-subtle)] bg-[var(--bg-card)]/95 p-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-[var(--shadow-float)] backdrop-blur-xl md:hidden"
       >
         {PHASE_1_NAV_PILLS.filter((p) =>
           ['/', '/inventory', '/approvals', '/alerts'].includes(p.to),
@@ -179,7 +179,7 @@ export function AppShell() {
             aria-label={`Bottom ${label}`}
             className={({ isActive }) =>
               cn(
-                'inline-flex h-11 min-w-[44px] items-center justify-center rounded-[var(--radius-pill)] px-3 text-xs font-medium transition-colors',
+                'inline-flex h-11 min-w-[44px] items-center justify-center rounded-[var(--radius-pill)] px-3 text-xs font-medium transition-all duration-[var(--dur-fast)] ease-[var(--ease-soft)] active:scale-[0.95]',
                 isActive
                   ? 'bg-[var(--bg-card-raised)] text-[var(--text-primary)] shadow-[var(--shadow-card)]'
                   : 'text-[var(--text-secondary)]',

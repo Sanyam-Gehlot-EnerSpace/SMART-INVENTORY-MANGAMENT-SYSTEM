@@ -189,7 +189,7 @@ export function SettingsPage() {
                   Switch between soft-glass light and deep-ink dark themes.
                 </CardDescription>
               </CardHeader>
-              <CardContent className="flex items-center justify-between gap-4">
+              <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="text-sm font-medium text-[var(--text-primary)]">
                     Current theme: {theme === 'dark' ? 'Dark' : 'Light'}

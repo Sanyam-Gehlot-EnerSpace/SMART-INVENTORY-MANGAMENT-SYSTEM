@@ -53,7 +53,7 @@ export function WarehousesPage() {
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
             className={cn(
-              'h-9 rounded-[var(--radius-pill)] px-4 text-xs font-medium transition-all cursor-pointer',
+              'h-9 max-lg:min-h-[44px] rounded-[var(--radius-pill)] px-4 text-xs font-medium transition-all duration-[var(--dur-fast)] ease-[var(--ease-soft)] active:scale-[0.98] cursor-pointer',
               tab === t.id
                 ? 'bg-[var(--bg-card-raised)] text-[var(--text-primary)] shadow-[var(--shadow-card)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',

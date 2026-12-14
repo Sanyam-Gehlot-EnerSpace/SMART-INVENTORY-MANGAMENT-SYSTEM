@@ -191,7 +191,7 @@ export function MovementsPage() {
           />
         </div>
 
-        <div className="w-44">
+        <div className="w-full sm:w-44">
           <Select
             shape="pill"
             aria-label="Filter by location"
@@ -207,7 +207,7 @@ export function MovementsPage() {
           </Select>
         </div>
 
-        <div className="w-44">
+        <div className="w-full sm:w-44">
           <Select
             shape="pill"
             aria-label="Filter by movement type"

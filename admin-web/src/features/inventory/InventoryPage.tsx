@@ -108,7 +108,7 @@ export function InventoryPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-[28px] leading-[34px] font-medium tracking-tight text-[var(--text-primary)]">
               Inventory
             </h1>
@@ -144,7 +144,7 @@ export function InventoryPage() {
           />
         </div>
 
-        <div className="w-44">
+        <div className="w-full sm:w-44">
           <Select
             shape="pill"
             aria-label="Filter by category"
@@ -163,7 +163,7 @@ export function InventoryPage() {
           </Select>
         </div>
 
-        <div className="w-44">
+        <div className="w-full sm:w-44">
           <Select
             shape="pill"
             aria-label="Filter by warehouse"
@@ -179,7 +179,7 @@ export function InventoryPage() {
           </Select>
         </div>
 
-        <div className="w-40">
+        <div className="w-full sm:w-40">
           <Select
             shape="pill"
             aria-label="Filter by stock health"

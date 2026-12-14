@@ -102,7 +102,7 @@ export function TransfersPage() {
           />
         </div>
 
-        <div className="w-48">
+        <div className="w-full sm:w-48">
           <Select
             shape="pill"
             aria-label="Filter by status"
@@ -118,7 +118,7 @@ export function TransfersPage() {
           </Select>
         </div>
 
-        <div className="w-44">
+        <div className="w-full sm:w-44">
           <Select
             shape="pill"
             aria-label="Filter by location"

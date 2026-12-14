@@ -9,6 +9,7 @@ import {
   EmptyState,
   ErrorState,
   Skeleton,
+  useToast,
   type BadgeVariant,
 } from '../../components/ui';
 import {
@@ -27,6 +28,7 @@ const TYPE_VARIANT: Record<NotificationType, BadgeVariant> = {
 };
 
 export function AlertsPage() {
+  const { showToast } = useToast();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const notificationsQuery = useNotifications(unreadOnly);
   const markRead = useMarkNotificationRead();
@@ -38,7 +40,7 @@ export function AlertsPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-[28px] leading-[34px] font-medium tracking-tight text-[var(--text-primary)]">
               Alerts & Notifications
             </h1>
@@ -64,7 +66,7 @@ export function AlertsPage() {
             aria-selected={!unreadOnly}
             onClick={() => setUnreadOnly(false)}
             className={cn(
-              'h-8 rounded-[var(--radius-pill)] px-4 text-xs font-medium transition-colors cursor-pointer',
+              'h-9 max-lg:min-h-[44px] rounded-[var(--radius-pill)] px-4 text-xs font-medium transition-all duration-[var(--dur-fast)] ease-[var(--ease-soft)] active:scale-[0.98] cursor-pointer',
               !unreadOnly
                 ? 'bg-[var(--bg-card-raised)] text-[var(--text-primary)] shadow-[var(--shadow-card)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
@@ -78,7 +80,7 @@ export function AlertsPage() {
             aria-selected={unreadOnly}
             onClick={() => setUnreadOnly(true)}
             className={cn(
-              'h-8 rounded-[var(--radius-pill)] px-4 text-xs font-medium transition-colors cursor-pointer',
+              'h-9 max-lg:min-h-[44px] rounded-[var(--radius-pill)] px-4 text-xs font-medium transition-all duration-[var(--dur-fast)] ease-[var(--ease-soft)] active:scale-[0.98] cursor-pointer',
               unreadOnly
                 ? 'bg-[var(--bg-card-raised)] text-[var(--text-primary)] shadow-[var(--shadow-card)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
@@ -150,7 +152,14 @@ export function AlertsPage() {
                   variant="secondary"
                   size="sm"
                   loading={markRead.isPending}
-                  onClick={() => void markRead.mutateAsync(n.id)}
+                  onClick={() => {
+                    void markRead
+                      .mutateAsync(n.id)
+                      .then(() => showToast('Notification marked as read.', 'info'))
+                      .catch(() =>
+                        showToast('Unable to update notification.', 'error'),
+                      );
+                  }}
                 >
                   <Check className="h-3.5 w-3.5" aria-hidden="true" />
                   Mark read

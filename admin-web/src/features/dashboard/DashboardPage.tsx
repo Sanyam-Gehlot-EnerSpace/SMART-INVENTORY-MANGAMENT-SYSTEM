@@ -138,7 +138,7 @@ export function DashboardPage() {
         {/* In / Out Movement Bars */}
         <Card className="lg:col-span-7">
           <CardHeader>
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Daily In / Out Movements</CardTitle>
               <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)]">
                 <span className="inline-flex items-center gap-1.5">
@@ -160,7 +160,7 @@ export function DashboardPage() {
         {/* Low Stock Attention Cards */}
         <Card className="lg:col-span-12">
           <CardHeader>
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Low Stock Attention</CardTitle>
               <Link to="/inventory">
                 <Button variant="secondary" size="sm" showArrow>
@@ -187,7 +187,7 @@ export function DashboardPage() {
                         <p className="truncate text-sm font-medium text-[var(--text-primary)]">
                           {lvl.itemName}
                         </p>
-                        <p className="font-mono text-xs text-[var(--text-tertiary)]">
+                        <p className="truncate font-mono text-xs text-[var(--text-tertiary)]">
                           {lvl.sku} · {locationById.get(lvl.locationId) ?? lvl.locationId}
                         </p>
                       </div>
