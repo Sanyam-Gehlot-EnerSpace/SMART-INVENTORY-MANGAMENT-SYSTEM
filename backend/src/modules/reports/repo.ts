@@ -13,6 +13,7 @@ export async function findStockForReport(params: {
 
   const balances = await prisma.stockBalance.findMany({
     where,
+    take: 10_000,
     include: {
       item: { select: { id: true, sku: true, name: true } },
       location: { select: { id: true, name: true } },
@@ -56,6 +57,7 @@ export async function findMovementsForReport(params: {
 
   return prisma.stockMovement.findMany({
     where,
+    take: 10_000,
     include: {
       item: { select: { sku: true } },
       location: { select: { name: true } },

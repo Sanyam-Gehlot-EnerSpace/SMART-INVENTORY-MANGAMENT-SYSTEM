@@ -10,6 +10,7 @@ export async function findIncomingTransfersForLocations(locationIds: string[] | 
       status: 'IN_TRANSIT',
       ...(locationIds !== null ? { toLocationId: { in: locationIds } } : {}),
     },
+    take: 100,
     include: {
       fromLocation: { select: { name: true } },
       lines: { select: { id: true } },
@@ -24,6 +25,7 @@ export async function findSentBackRequestsForUser(userId: string) {
       requestedById: userId,
       status: 'SENT_BACK',
     },
+    take: 100,
     include: {
       item: { select: { name: true } },
     },
