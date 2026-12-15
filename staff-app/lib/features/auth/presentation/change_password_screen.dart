@@ -78,7 +78,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                     ),
                     const SizedBox(height: AppSpace.xs),
                     Text(
-                      'Use at least 8 characters.',
+                      'Use 8-64 characters with uppercase, lowercase, number, and symbol.',
                       style:
                           AppText.bodySm.copyWith(color: tokens.textSecondary),
                     ),
@@ -120,8 +120,8 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                       textInputAction: TextInputAction.next,
                       enabled: !authState.isLoading,
                       validator: (v) {
-                        if (v == null || v.length < 8) {
-                          return 'Password must be at least 8 characters';
+                        if (v == null || v.length < 8 || v.length > 64) {
+                          return 'Password must be 8-64 characters';
                         }
                         return null;
                       },

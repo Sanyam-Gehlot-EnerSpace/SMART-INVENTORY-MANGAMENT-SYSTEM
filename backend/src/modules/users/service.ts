@@ -6,9 +6,9 @@ import { prisma } from '../../lib/db.js';
 import { AppError } from '../../lib/errors.js';
 import {
   assertEmail,
-  assertNonEmptyString,
   assertOptionalPhone,
   assertQuantity,
+  assertUserName,
   assertUuid,
 } from '../../lib/validators.js';
 import type { UserPermissions } from '../../lib/types.js';
@@ -41,7 +41,10 @@ function generateTempPassword(): string {
   return chars.join('');
 }
 
-async function assertValidLocationIds(locationIds: string[]): Promise<string[]> {
+async function assertValidLocationIds(
+  locationIds: string[],
+  options: { required?: boolean } = {},
+): Promise<string[]> {
   if (!Array.isArray(locationIds)) {
     throw new AppError(400, 'VALIDATION_ERROR', 'locationIds must be an array', [
       { field: 'locationIds', message: 'Must be an array of location IDs' },
@@ -51,6 +54,14 @@ async function assertValidLocationIds(locationIds: string[]): Promise<string[]> 
     ...new Set(locationIds.map((id, i) => assertUuid(id, `locationIds.${i}`))),
   ];
   if (uniqueIds.length === 0) {
+    if (options.required) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        'At least one location must be assigned',
+        [{ field: 'locationIds', message: 'At least one location is required' }],
+      );
+    }
     return [];
   }
   const found = await repo.findLocationsByIds(uniqueIds);
@@ -102,13 +113,19 @@ export async function createUser(
   },
   actor: { id: string; device?: string; ip?: string },
 ): Promise<SerializedUser & { tempPassword: string }> {
-  const name = assertNonEmptyString(input.name, 'name', { maxLength: 120 });
+  const name = assertUserName(input.name, 'name');
   const email = assertEmail(input.email, 'email');
   const phone = assertOptionalPhone(input.phone, 'phone') ?? null;
 
+  if (input.role !== 'ADMIN' && input.role !== 'STAFF') {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Role is required', [
+      { field: 'role', message: 'Role must be ADMIN or STAFF' },
+    ]);
+  }
+
   const existingByEmail = await repo.findUserByEmail(email);
   if (existingByEmail) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'Email is already in use', [
+    throw new AppError(409, 'DUPLICATE_EMAIL', 'Email is already in use', [
       { field: 'email', message: 'Email is already in use' },
     ]);
   }
@@ -116,13 +133,13 @@ export async function createUser(
   if (phone) {
     const existingByPhone = await repo.findUserByPhone(phone);
     if (existingByPhone) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'Phone number is already in use', [
+      throw new AppError(409, 'DUPLICATE_PHONE', 'Phone number is already in use', [
         { field: 'phone', message: 'Phone number is already in use' },
       ]);
     }
   }
 
-  const locationIds = await assertValidLocationIds(input.locationIds);
+  const locationIds = await assertValidLocationIds(input.locationIds, { required: true });
   const tempPassword = generateTempPassword();
   const passwordHash = await argon2.hash(tempPassword);
   const normalizedPermissions = normalizePermissions(input.permissions);
@@ -178,13 +195,13 @@ export async function updateUser(
 
   const name =
     input.name !== undefined
-      ? assertNonEmptyString(input.name, 'name', { maxLength: 120 })
+      ? assertUserName(input.name, 'name')
       : undefined;
   const email = input.email !== undefined ? assertEmail(input.email, 'email') : undefined;
   if (email !== undefined && email !== existing.email) {
     const duplicate = await repo.findUserByEmail(email);
     if (duplicate && duplicate.id !== id) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'Email is already in use', [
+      throw new AppError(409, 'DUPLICATE_EMAIL', 'Email is already in use', [
         { field: 'email', message: 'Email is already in use' },
       ]);
     }
@@ -197,7 +214,7 @@ export async function updateUser(
   if (phone && phone !== existing.phone) {
     const duplicate = await repo.findUserByPhone(phone);
     if (duplicate && duplicate.id !== id) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'Phone number is already in use', [
+      throw new AppError(409, 'DUPLICATE_PHONE', 'Phone number is already in use', [
         { field: 'phone', message: 'Phone number is already in use' },
       ]);
     }
@@ -205,7 +222,7 @@ export async function updateUser(
 
   const locationIds =
     input.locationIds !== undefined
-      ? await assertValidLocationIds(input.locationIds)
+      ? await assertValidLocationIds(input.locationIds, { required: true })
       : undefined;
 
   let nextPermissions: Prisma.InputJsonValue | undefined;

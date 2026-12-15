@@ -66,4 +66,52 @@ describe('UserFormSheet field-level validation', () => {
       ).toBeInTheDocument();
     });
   });
+
+  it('displays 409 duplicate and missing location inline errors from backend', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 'DUPLICATE_PHONE',
+            message: 'Phone number is already in use',
+            details: [
+              { field: 'phone', message: 'Phone number is already in use' },
+              { field: 'locationIds', message: 'At least one location is required' },
+            ],
+          },
+        }),
+        { status: 409, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    render(
+      <AppProviders skipInitialRefresh>
+        <Dialog open onOpenChange={vi.fn()}>
+          <UserFormSheet
+            user={null}
+            locations={[]}
+            onClose={vi.fn()}
+            onTempPassword={vi.fn()}
+          />
+        </Dialog>
+      </AppProviders>,
+    );
+
+    fireEvent.change(screen.getByLabelText(/Full name/i), {
+      target: { value: 'Aarav Sharma' },
+    });
+    fireEvent.change(screen.getByLabelText(/Email/i), {
+      target: { value: 'aarav@smartinventory.local' },
+    });
+    fireEvent.change(screen.getByLabelText(/Phone/i), {
+      target: { value: '+91 9876543210' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Create User/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Phone number is already in use')).toBeInTheDocument();
+      expect(screen.getByText('At least one location is required')).toBeInTheDocument();
+    });
+  });
 });

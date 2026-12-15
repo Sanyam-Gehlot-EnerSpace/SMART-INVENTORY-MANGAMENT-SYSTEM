@@ -15,7 +15,7 @@ describe('Auth module (/api/v1/auth)', () => {
   beforeAll(async () => {
     const suffix = Date.now();
     testEmail = `auth-test-${suffix}@smartinventory.local`;
-    testPhone = `+9199${String(suffix).slice(-8)}`;
+    testPhone = `99${String(suffix).slice(-8)}`;
     const passwordHash = await argon2.hash(initialPassword);
     const mainWarehouse = await prisma.location.findUniqueOrThrow({ where: { code: 'WH-MAIN' } });
 
@@ -344,7 +344,7 @@ describe('Auth module (/api/v1/auth)', () => {
 
     const adminUser = await prisma.user.create({
       data: {
-        name: '2FA Admin',
+        name: 'TwoFactor Admin',
         email: tfaEmail,
         passwordHash,
         role: 'ADMIN',

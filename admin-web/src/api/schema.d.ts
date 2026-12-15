@@ -1088,7 +1088,7 @@ export interface components {
              * @example staff@smartinventory.local
              */
             email: string;
-            /** @example +919876543210 */
+            /** @example 9876543210 */
             phone?: string;
             role: components["schemas"]["Role"];
             status: components["schemas"]["UserStatus"];
@@ -1113,7 +1113,7 @@ export interface components {
              * @example staff@smartinventory.local
              */
             email: string;
-            /** @example +919876543210 */
+            /** @example 9876543210 */
             phone?: string;
             role: components["schemas"]["Role"];
             permissions: components["schemas"]["Permissions"];
@@ -1726,7 +1726,7 @@ export interface components {
             total: number;
         };
         /** @enum {string} */
-        ErrorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "FORBIDDEN" | "LOCATION_FORBIDDEN" | "PASSWORD_CHANGE_REQUIRED" | "NOT_FOUND" | "DUPLICATE_BARCODE" | "DUPLICATE_SKU" | "INVALID_STATE" | "INSUFFICIENT_STOCK" | "REASON_REQUIRED" | "PHOTO_REQUIRED" | "SELF_APPROVAL" | "ACCOUNT_LOCKED" | "RATE_LIMITED";
+        ErrorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "FORBIDDEN" | "LOCATION_FORBIDDEN" | "PASSWORD_CHANGE_REQUIRED" | "NOT_FOUND" | "DUPLICATE_BARCODE" | "DUPLICATE_SKU" | "DUPLICATE_EMAIL" | "DUPLICATE_PHONE" | "INVALID_STATE" | "INSUFFICIENT_STOCK" | "REASON_REQUIRED" | "PHOTO_REQUIRED" | "SELF_APPROVAL" | "ACCOUNT_LOCKED" | "RATE_LIMITED";
         ErrorResponse: {
             error: {
                 code: components["schemas"]["ErrorCode"];
@@ -2326,6 +2326,7 @@ export interface operations {
             };
             400: components["responses"]["ValidationError"];
             403: components["responses"]["ForbiddenError"];
+            409: components["responses"]["ConflictError"];
         };
     };
     getUser: {
@@ -2383,6 +2384,7 @@ export interface operations {
             400: components["responses"]["ValidationError"];
             403: components["responses"]["ForbiddenError"];
             404: components["responses"]["NotFoundError"];
+            409: components["responses"]["ConflictError"];
         };
     };
     resetUserPassword: {

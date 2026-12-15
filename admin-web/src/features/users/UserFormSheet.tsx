@@ -176,11 +176,17 @@ export function UserFormSheet({
       )}
 
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-        <FormField label="Full name" error={fieldErrors.name} required>
+        <FormField
+          label="Full name"
+          error={fieldErrors.name}
+          hint="2-50 letters (A-Z) and single spaces only"
+          required
+        >
           {({ id, describedBy, hasError }) => (
             <Input
               id={id}
               value={name}
+              maxLength={50}
               onChange={(e) => setName(e.target.value)}
               placeholder="Sanyam Gehlot"
               hasError={hasError}
@@ -194,6 +200,7 @@ export function UserFormSheet({
             <Input
               id={id}
               type="email"
+              maxLength={254}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="staff@smartinventory.local"
@@ -203,13 +210,18 @@ export function UserFormSheet({
           )}
         </FormField>
 
-        <FormField label="Phone" error={fieldErrors.phone}>
+        <FormField
+          label="Phone"
+          error={fieldErrors.phone}
+          hint="10-digit Indian mobile (6-9...). Spaces, +91, or leading 0 are stripped."
+        >
           {({ id, describedBy, hasError }) => (
             <Input
               id={id}
               value={phone}
+              maxLength={24}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="+919876543210"
+              placeholder="9876543210"
               hasError={hasError}
               aria-describedby={describedBy}
             />
@@ -217,11 +229,13 @@ export function UserFormSheet({
         </FormField>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <FormField label="Role" required>
-            {({ id }) => (
+          <FormField label="Role" error={fieldErrors.role} required>
+            {({ id, describedBy, hasError }) => (
               <Select
                 id={id}
                 value={role}
+                hasError={hasError}
+                aria-describedby={describedBy}
                 onChange={(e) => setRole(e.target.value as Role)}
               >
                 <option value="ADMIN">ADMIN</option>
@@ -299,7 +313,7 @@ export function UserFormSheet({
         {/* Location Scope */}
         <div className="space-y-2 rounded-[var(--radius-inner)] border border-[var(--border-hairline)] bg-[var(--bg-card-raised)] p-4">
           <p className="text-xs font-medium text-[var(--text-secondary)]">
-            Assigned Locations
+            Assigned Locations <span className="text-[var(--critical)]">*</span>
           </p>
           {locations.length === 0 ? (
             <p className="text-xs text-[var(--text-tertiary)]">
@@ -327,6 +341,11 @@ export function UserFormSheet({
                 </label>
               ))}
             </div>
+          )}
+          {fieldErrors.locationIds && (
+            <p role="alert" className="text-xs text-[var(--critical)]">
+              {fieldErrors.locationIds}
+            </p>
           )}
         </div>
 

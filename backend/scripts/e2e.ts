@@ -148,12 +148,12 @@ async function run() {
     assert.equal(reorderRes.status, 200);
 
     const staffEmail = `e2e.staff.${suffix.toLowerCase()}@smartinventory.local`;
-    const staffPhone = `+9198${Date.now().toString().slice(-8)}`;
+    const staffPhone = `98${Date.now().toString().slice(-8)}`;
     const createUser = await api<{ data: { id: string; tempPassword: string } }>('/users', {
       method: 'POST',
       token: freshAdminToken,
       body: {
-        name: `E2E Staff ${suffix}`,
+        name: 'EndToEnd Staff',
         email: staffEmail,
         phone: staffPhone,
         role: 'STAFF',

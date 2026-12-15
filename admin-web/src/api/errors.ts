@@ -13,6 +13,8 @@ const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   NOT_FOUND: 'The requested item or record could not be found.',
   DUPLICATE_BARCODE: 'This barcode is already assigned to another item.',
   DUPLICATE_SKU: 'This SKU is already in use.',
+  DUPLICATE_EMAIL: 'An account with this email already exists.',
+  DUPLICATE_PHONE: 'An account with this phone number already exists.',
   INVALID_STATE: 'This action cannot be performed in the current state.',
   INSUFFICIENT_STOCK: 'Available stock is insufficient for this operation.',
   REASON_REQUIRED: 'Please provide a reason for this action.',

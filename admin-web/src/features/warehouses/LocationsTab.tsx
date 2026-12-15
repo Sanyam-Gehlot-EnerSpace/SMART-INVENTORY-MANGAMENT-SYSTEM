@@ -212,6 +212,7 @@ export function LocationsTab({ search }: { search: string }) {
               {({ id }) => (
                 <Input
                   id={id}
+                  maxLength={120}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Main Warehouse"
@@ -222,6 +223,7 @@ export function LocationsTab({ search }: { search: string }) {
               {({ id }) => (
                 <Input
                   id={id}
+                  maxLength={24}
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                   placeholder="WH-MAIN"
@@ -355,6 +357,7 @@ function BinsSheet({ location }: { location: Location }) {
 
       <form onSubmit={(e) => void handleAddBin(e)} className="flex gap-2">
         <Input
+          maxLength={24}
           value={newCode}
           onChange={(e) => setNewCode(e.target.value)}
           placeholder="New bin code (e.g. A-01-02)"

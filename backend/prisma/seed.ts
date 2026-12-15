@@ -88,7 +88,7 @@ export async function runSeed(client?: PrismaClient): Promise<void> {
       where: { email: 'admin@smartinventory.local' },
       update: {
         name: 'Pranjal Shah',
-        phone: '+919800000001',
+        phone: '9800000001',
         role: Role.ADMIN,
         status: UserStatus.ACTIVE,
         mustChangePassword: false,
@@ -106,7 +106,7 @@ export async function runSeed(client?: PrismaClient): Promise<void> {
       create: {
         name: 'Pranjal Shah',
         email: 'admin@smartinventory.local',
-        phone: '+919800000001',
+        phone: '9800000001',
         passwordHash: adminPasswordHash,
         role: Role.ADMIN,
         status: UserStatus.ACTIVE,
@@ -127,7 +127,7 @@ export async function runSeed(client?: PrismaClient): Promise<void> {
       where: { email: 'staff@smartinventory.local' },
       update: {
         name: 'Sanyam Gehlot',
-        phone: '+919876543210',
+        phone: '9876543210',
         role: Role.STAFF,
         status: UserStatus.ACTIVE,
         mustChangePassword: false,
@@ -145,7 +145,7 @@ export async function runSeed(client?: PrismaClient): Promise<void> {
       create: {
         name: 'Sanyam Gehlot',
         email: 'staff@smartinventory.local',
-        phone: '+919876543210',
+        phone: '9876543210',
         passwordHash: staffPasswordHash,
         role: Role.STAFF,
         status: UserStatus.ACTIVE,

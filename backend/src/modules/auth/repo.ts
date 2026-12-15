@@ -1,13 +1,16 @@
 import type { ThemePreference } from '@prisma/client';
 import { prisma } from '../../lib/db.js';
+import { normalizeIndianPhoneDigits } from '../../lib/validators.js';
 
 export async function findUserByIdentifier(identifier: string) {
   const trimmed = identifier.trim();
   const normalizedEmail = trimmed.toLowerCase();
+  const normalizedPhone = normalizeIndianPhoneDigits(trimmed);
+  const phoneCandidates = [...new Set([trimmed, normalizedPhone].filter((p) => p.length > 0))];
 
   return prisma.user.findFirst({
     where: {
-      OR: [{ email: normalizedEmail }, { phone: trimmed }],
+      OR: [{ email: normalizedEmail }, { phone: { in: phoneCandidates } }],
     },
     include: {
       userLocations: {

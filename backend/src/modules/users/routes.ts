@@ -2,7 +2,7 @@ import type { Role, UserStatus } from '@prisma/client';
 import { Router } from 'express';
 import { parsePagination } from '../../lib/paginate.js';
 import { sendData, sendList } from '../../lib/respond.js';
-import { assertOptionalString } from '../../lib/validators.js';
+import { assertNoUnknownKeys, assertOptionalString } from '../../lib/validators.js';
 import type { UserPermissions } from '../../lib/types.js';
 import { authenticate } from '../../middleware/auth.js';
 import { requireAdmin } from '../../middleware/permission.js';
@@ -28,8 +28,12 @@ router.get('/', async (req, res, next) => {
   }
 });
 
+const CREATE_USER_KEYS = ['name', 'email', 'phone', 'role', 'permissions', 'locationIds'] as const;
+const UPDATE_USER_KEYS = ['name', 'email', 'phone', 'role', 'status', 'permissions', 'locationIds'] as const;
+
 router.post('/', async (req, res, next) => {
   try {
+    assertNoUnknownKeys(req.body, CREATE_USER_KEYS);
     const body = req.body as {
       name: string;
       email: string;
@@ -60,6 +64,7 @@ router.get('/:id', async (req, res, next) => {
 
 router.patch('/:id', async (req, res, next) => {
   try {
+    assertNoUnknownKeys(req.body, UPDATE_USER_KEYS);
     const body = req.body as {
       name?: string;
       email?: string;

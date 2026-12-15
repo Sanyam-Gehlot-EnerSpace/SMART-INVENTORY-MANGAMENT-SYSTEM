@@ -21,7 +21,12 @@ const changePasswordSchema = z
     currentPassword: z.string().min(1, 'Current password is required.'),
     newPassword: z
       .string()
-      .min(8, 'New password must be at least 8 characters.'),
+      .min(8, 'New password must be at least 8 characters.')
+      .max(64, 'New password must be at most 64 characters.')
+      .regex(/[A-Z]/, 'Password must include an uppercase letter.')
+      .regex(/[a-z]/, 'Password must include a lowercase letter.')
+      .regex(/[0-9]/, 'Password must include a number.')
+      .regex(/[^A-Za-z0-9]/, 'Password must include a special character.'),
     confirmPassword: z.string().min(1, 'Please confirm your new password.'),
   })
   .refine((data) => data.newPassword === data.confirmPassword, {

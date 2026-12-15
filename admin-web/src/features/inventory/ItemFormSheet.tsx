@@ -125,6 +125,19 @@ export function ItemFormSheet({
     if (!item && openingLocationId && (!Number.isFinite(parsedOpeningQty) || parsedOpeningQty <= 0)) {
       nextFieldErrors.openingQty = 'Opening stock quantity must be greater than 0.';
     }
+    if (
+      rules.some(
+        (r) =>
+          !Number.isFinite(r.min) ||
+          !Number.isFinite(r.reorderLevel) ||
+          !Number.isFinite(r.max) ||
+          r.min < 0 ||
+          r.reorderLevel < 0 ||
+          r.max < r.min,
+      )
+    ) {
+      nextFieldErrors.rules = 'Reorder levels must be non-negative and max must be >= min.';
+    }
 
     if (Object.keys(nextFieldErrors).length > 0) {
       setFieldErrors(nextFieldErrors);
@@ -232,6 +245,7 @@ export function ItemFormSheet({
             {({ id, describedBy, hasError }) => (
               <Input
                 id={id}
+                maxLength={64}
                 value={sku}
                 onChange={(e) => setSku(e.target.value)}
                 placeholder="SKU-001"
@@ -246,6 +260,7 @@ export function ItemFormSheet({
             {({ id, describedBy, hasError }) => (
               <Input
                 id={id}
+                maxLength={64}
                 value={barcode}
                 onChange={(e) => setBarcode(e.target.value)}
                 placeholder="8901234567890"
@@ -261,6 +276,7 @@ export function ItemFormSheet({
           {({ id, describedBy, hasError }) => (
             <Input
               id={id}
+              maxLength={120}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Cordless Drill 18V"
