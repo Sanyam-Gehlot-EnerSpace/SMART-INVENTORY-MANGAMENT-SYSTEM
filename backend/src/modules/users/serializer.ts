@@ -9,6 +9,7 @@ export interface SerializedUser {
   role: Role;
   status: UserStatus;
   mustChangePassword: boolean;
+  twoFactorEnabled: boolean;
   permissions: UserPermissions;
   locationIds: string[];
 }
@@ -37,6 +38,7 @@ export interface UserRecordWithLocations {
   role: Role;
   status: UserStatus;
   mustChangePassword: boolean;
+  twoFactorEnabled?: boolean;
   permissions: unknown;
   userLocations: Array<{ locationId: string }>;
 }
@@ -55,6 +57,7 @@ export function serializeUser(user: UserRecordWithLocations | AuthUser): Seriali
     role: user.role,
     status: user.status,
     mustChangePassword: user.mustChangePassword,
+    twoFactorEnabled: Boolean(user.twoFactorEnabled),
     permissions: normalizePermissions(user.permissions),
     locationIds,
   };

@@ -2,7 +2,9 @@ import { Router, type Request } from 'express';
 import { parsePagination } from '../../lib/paginate.js';
 import { sendData, sendList } from '../../lib/respond.js';
 import { authenticate } from '../../middleware/auth.js';
+import { idempotency } from '../../middleware/idempotency.js';
 import { requireAdmin, requirePermission } from '../../middleware/permission.js';
+import * as csvImport from './csv-import.js';
 import * as itemsService from './service.js';
 
 function actorFromReq(req: Request) {
@@ -68,6 +70,31 @@ router.post('/', requirePermission('editItems'), async (req, res, next) => {
 });
 
 // Must precede /:id
+router.post('/import/preview', requireAdmin, async (req, res, next) => {
+  try {
+    const body = req.body as { csv: string };
+    const result = await csvImport.previewCsvImport(body.csv);
+    sendData(res, result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/import', requireAdmin, idempotency, async (req, res, next) => {
+  try {
+    const body = req.body as { csv: string };
+    const result = await csvImport.commitCsvImport(
+      body.csv,
+      req.user!,
+      actorFromReq(req),
+      req.idempotency!,
+    );
+    res.status(result.statusCode).json(result.body);
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/lookup', async (req, res, next) => {
   try {
     const code = String(req.query.code ?? '');

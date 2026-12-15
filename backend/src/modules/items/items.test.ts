@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import argon2 from 'argon2';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -268,5 +269,73 @@ describe('Items, lookup, cost stripping, and reorder rules', () => {
     expect(adminRules.body.data).toEqual([
       { locationId: mainWarehouseId, min: 5, max: 40, reorderLevel: 10 },
     ]);
+  });
+
+  it('previews CSV item import with row errors and commits valid batch idempotently (admin only)', async () => {
+    const cat = await prisma.category.findFirstOrThrow();
+    const unit = await prisma.unit.findFirstOrThrow();
+    const suffix = Date.now();
+    const skuA = `CSV-A-${suffix}`;
+    const skuB = `CSV-B-${suffix}`;
+
+    const badCsv = [
+      'sku,name,barcode,category,unit,costPrice,sellingPrice',
+      `${skuA},Safety Goggles,,${cat.name},${unit.symbol},12.50,19.99`,
+      `,Missing SKU,,${cat.name},${unit.symbol},10.00,15.00`,
+      `${skuA},Duplicate In CSV,,UnknownCategory,${unit.symbol},bad-price,20.00`,
+    ].join('\n');
+
+    // Staff cannot import CSV
+    const staffPreview = await request(app)
+      .post('/api/v1/items/import/preview')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({ csv: badCsv });
+    expect(staffPreview.status).toBe(403);
+
+    // Admin preview catches row-level validation errors without writing
+    const previewRes = await request(app)
+      .post('/api/v1/items/import/preview')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ csv: badCsv });
+    expect(previewRes.status).toBe(200);
+    expect(previewRes.body.data.totalRows).toBe(3);
+    expect(previewRes.body.data.validCount).toBe(1);
+    expect(previewRes.body.data.errorCount).toBeGreaterThanOrEqual(4);
+
+    // Commit fails on invalid CSV
+    const rejectCommit = await request(app)
+      .post('/api/v1/items/import')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({ csv: badCsv });
+    expect(rejectCommit.status).toBe(400);
+
+    // Valid CSV commits atomically & idempotently
+    const goodCsv = [
+      'sku,name,barcode,category,unit,costPrice,sellingPrice',
+      `${skuA},Safety Goggles,990001${suffix},${cat.name},${unit.symbol},12.50,19.99`,
+      `${skuB},Steel Tape Measure,990002${suffix},${cat.name},${unit.symbol},20.00,35.00`,
+    ].join('\n');
+
+    const okKey = crypto.randomUUID();
+    const commitRes = await request(app)
+      .post('/api/v1/items/import')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Idempotency-Key', okKey)
+      .send({ csv: goodCsv });
+    expect(commitRes.status).toBe(201);
+    expect(commitRes.body.data.createdCount).toBe(2);
+    for (const item of commitRes.body.data.items as Array<{ id: string }>) {
+      createdItemIds.push(item.id);
+    }
+
+    // Replaying same Idempotency-Key returns same 201 result without duplicate error
+    const replayRes = await request(app)
+      .post('/api/v1/items/import')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Idempotency-Key', okKey)
+      .send({ csv: goodCsv });
+    expect(replayRes.status).toBe(201);
+    expect(replayRes.body.data.createdCount).toBe(2);
   });
 });
