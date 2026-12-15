@@ -1,87 +1,133 @@
+import { lazy, Suspense, type ReactElement } from 'react';
 import { createBrowserRouter } from 'react-router-dom';
-import { AlertsPage } from '../features/alerts';
-import { ApprovalsPage } from '../features/approvals';
-import {
-  ChangePasswordPage,
-  LoginPage,
-  ProtectedRoute,
-  PublicOnlyRoute,
-} from '../features/auth';
-import { DashboardPage } from '../features/dashboard';
-import { InventoryPage } from '../features/inventory';
-import { MovementsPage } from '../features/movements';
-import { ReportsPage } from '../features/reports';
-import { SettingsPage } from '../features/settings';
-import { TransfersPage } from '../features/transfers';
-import { UsersPage } from '../features/users';
-import { WarehousesPage } from '../features/warehouses';
+import { PageSkeleton, RouteErrorBoundary } from '../components/ErrorBoundary';
+import { ProtectedRoute, PublicOnlyRoute } from '../features/auth/AuthGuard';
 import { AppShell } from './shell';
+
+const LoginPage = lazy(() =>
+  import('../features/auth/LoginPage').then((m) => ({ default: m.LoginPage })),
+);
+const ChangePasswordPage = lazy(() =>
+  import('../features/auth/ChangePasswordPage').then((m) => ({
+    default: m.ChangePasswordPage,
+  })),
+);
+const DashboardPage = lazy(() =>
+  import('../features/dashboard/DashboardPage').then((m) => ({
+    default: m.DashboardPage,
+  })),
+);
+const InventoryPage = lazy(() =>
+  import('../features/inventory/InventoryPage').then((m) => ({
+    default: m.InventoryPage,
+  })),
+);
+const MovementsPage = lazy(() =>
+  import('../features/movements/MovementsPage').then((m) => ({
+    default: m.MovementsPage,
+  })),
+);
+const ApprovalsPage = lazy(() =>
+  import('../features/approvals/ApprovalsPage').then((m) => ({
+    default: m.ApprovalsPage,
+  })),
+);
+const TransfersPage = lazy(() =>
+  import('../features/transfers/TransfersPage').then((m) => ({
+    default: m.TransfersPage,
+  })),
+);
+const WarehousesPage = lazy(() =>
+  import('../features/warehouses/WarehousesPage').then((m) => ({
+    default: m.WarehousesPage,
+  })),
+);
+const UsersPage = lazy(() =>
+  import('../features/users/UsersPage').then((m) => ({ default: m.UsersPage })),
+);
+const AlertsPage = lazy(() =>
+  import('../features/alerts/AlertsPage').then((m) => ({ default: m.AlertsPage })),
+);
+const ReportsPage = lazy(() =>
+  import('../features/reports/ReportsPage').then((m) => ({ default: m.ReportsPage })),
+);
+const SettingsPage = lazy(() =>
+  import('../features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
+
+function withSuspense(node: ReactElement): ReactElement {
+  return <Suspense fallback={<PageSkeleton />}>{node}</Suspense>;
+}
 
 export const router = createBrowserRouter([
   {
     element: <PublicOnlyRoute />,
+    errorElement: <RouteErrorBoundary />,
     children: [
       {
         path: '/login',
-        element: <LoginPage />,
+        element: withSuspense(<LoginPage />),
       },
     ],
   },
   {
     element: <ProtectedRoute allowPasswordChangePending />,
+    errorElement: <RouteErrorBoundary />,
     children: [
       {
         path: '/change-password',
-        element: <ChangePasswordPage />,
+        element: withSuspense(<ChangePasswordPage />),
       },
     ],
   },
   {
     element: <ProtectedRoute />,
+    errorElement: <RouteErrorBoundary />,
     children: [
       {
         path: '/',
         element: <AppShell />,
+        errorElement: <RouteErrorBoundary />,
         children: [
           {
             index: true,
-            element: <DashboardPage />,
+            element: withSuspense(<DashboardPage />),
           },
           {
             path: 'inventory',
-            element: <InventoryPage />,
+            element: withSuspense(<InventoryPage />),
           },
           {
             path: 'movements',
-            element: <MovementsPage />,
+            element: withSuspense(<MovementsPage />),
           },
           {
             path: 'approvals',
-            element: <ApprovalsPage />,
+            element: withSuspense(<ApprovalsPage />),
           },
           {
             path: 'transfers',
-            element: <TransfersPage />,
+            element: withSuspense(<TransfersPage />),
           },
           {
             path: 'warehouses',
-            element: <WarehousesPage />,
+            element: withSuspense(<WarehousesPage />),
           },
           {
             path: 'users',
-            element: <UsersPage />,
+            element: withSuspense(<UsersPage />),
           },
           {
             path: 'alerts',
-            element: <AlertsPage />,
+            element: withSuspense(<AlertsPage />),
           },
           {
             path: 'reports',
-            element: <ReportsPage />,
+            element: withSuspense(<ReportsPage />),
           },
           {
             path: 'settings',
-            element: <SettingsPage />,
+            element: withSuspense(<SettingsPage />),
           },
         ],
       },

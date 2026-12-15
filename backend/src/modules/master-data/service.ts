@@ -2,6 +2,7 @@ import type { LocationType } from '@prisma/client';
 import { writeAuditLog } from '../../lib/audit.js';
 import { prisma } from '../../lib/db.js';
 import { AppError } from '../../lib/errors.js';
+import { assertNonEmptyString, assertUuid } from '../../lib/validators.js';
 import type { AuthUser } from '../../lib/types.js';
 import { getAllowedLocationIds } from '../../middleware/location-scope.js';
 import * as repo from './repo.js';
@@ -87,6 +88,8 @@ export async function listLocations(
   };
 }
 
+const CODE_PATTERN = /^[A-Za-z0-9_-]+$/;
+
 export async function createLocation(
   input: {
     name: string;
@@ -97,7 +100,12 @@ export async function createLocation(
   },
   actor: ActorMeta,
 ) {
-  const code = input.code.trim();
+  const name = assertNonEmptyString(input.name, 'name', { maxLength: 120 });
+  const code = assertNonEmptyString(input.code, 'code', {
+    maxLength: 32,
+    pattern: CODE_PATTERN,
+    patternMessage: 'Code may contain letters, numbers, hyphens, and underscores only',
+  });
   const existing = await repo.findLocationByCode(code);
   if (existing) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Location code already exists', [
@@ -105,25 +113,28 @@ export async function createLocation(
     ]);
   }
 
-  const created = await repo.createLocation({
-    name: input.name.trim(),
-    code,
-    type: input.type,
-    active: input.active ?? true,
-    allowNegative: input.allowNegative ?? false,
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.location.create({
+      data: {
+        name,
+        code,
+        type: input.type,
+        active: input.active ?? true,
+        allowNegative: input.allowNegative ?? false,
+      },
+    });
+    const serialized = serializeLocation(created);
+    await writeAuditLog(tx, {
+      userId: actor.id,
+      action: 'LOCATION_CREATED',
+      entity: 'location',
+      entityId: created.id,
+      new: serialized,
+      device: actor.device,
+      ip: actor.ip,
+    });
+    return serialized;
   });
-
-  const serialized = serializeLocation(created);
-  await writeAuditLog(prisma, {
-    userId: actor.id,
-    action: 'LOCATION_CREATED',
-    entity: 'location',
-    entityId: created.id,
-    new: serialized,
-    device: actor.device,
-    ip: actor.ip,
-  });
-  return serialized;
 }
 
 export async function updateLocation(
@@ -142,7 +153,18 @@ export async function updateLocation(
     throw new AppError(404, 'NOT_FOUND', 'Location not found');
   }
 
-  const nextCode = input.code !== undefined ? input.code.trim() : undefined;
+  const nextName =
+    input.name !== undefined
+      ? assertNonEmptyString(input.name, 'name', { maxLength: 120 })
+      : undefined;
+  const nextCode =
+    input.code !== undefined
+      ? assertNonEmptyString(input.code, 'code', {
+          maxLength: 32,
+          pattern: CODE_PATTERN,
+          patternMessage: 'Code may contain letters, numbers, hyphens, and underscores only',
+        })
+      : undefined;
   if (nextCode !== undefined && nextCode !== existing.code) {
     const duplicate = await repo.findLocationByCode(nextCode);
     if (duplicate && duplicate.id !== id) {
@@ -152,26 +174,30 @@ export async function updateLocation(
     }
   }
 
-  const updated = await repo.updateLocation(id, {
-    ...(input.name !== undefined ? { name: input.name.trim() } : {}),
-    ...(nextCode !== undefined ? { code: nextCode } : {}),
-    ...(input.type !== undefined ? { type: input.type } : {}),
-    ...(input.active !== undefined ? { active: input.active } : {}),
-    ...(input.allowNegative !== undefined ? { allowNegative: input.allowNegative } : {}),
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.location.update({
+      where: { id },
+      data: {
+        ...(nextName !== undefined ? { name: nextName } : {}),
+        ...(nextCode !== undefined ? { code: nextCode } : {}),
+        ...(input.type !== undefined ? { type: input.type } : {}),
+        ...(input.active !== undefined ? { active: input.active } : {}),
+        ...(input.allowNegative !== undefined ? { allowNegative: input.allowNegative } : {}),
+      },
+    });
+    const serialized = serializeLocation(updated);
+    await writeAuditLog(tx, {
+      userId: actor.id,
+      action: 'LOCATION_UPDATED',
+      entity: 'location',
+      entityId: id,
+      old: serializeLocation(existing),
+      new: serialized,
+      device: actor.device,
+      ip: actor.ip,
+    });
+    return serialized;
   });
-
-  const serialized = serializeLocation(updated);
-  await writeAuditLog(prisma, {
-    userId: actor.id,
-    action: 'LOCATION_UPDATED',
-    entity: 'location',
-    entityId: id,
-    old: serializeLocation(existing),
-    new: serialized,
-    device: actor.device,
-    ip: actor.ip,
-  });
-  return serialized;
 }
 
 export async function listBins(params: {
@@ -211,7 +237,11 @@ export async function createBin(
     ]);
   }
 
-  const code = input.code.trim();
+  const code = assertNonEmptyString(input.code, 'code', {
+    maxLength: 32,
+    pattern: CODE_PATTERN,
+    patternMessage: 'Bin code may contain letters, numbers, hyphens, and underscores only',
+  });
   const duplicate = await repo.findBinByCodeInLocation(locationId, code);
   if (duplicate) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Bin code already exists in this location', [
@@ -219,18 +249,20 @@ export async function createBin(
     ]);
   }
 
-  const created = await repo.createBin(locationId, code);
-  const serialized = serializeBin(created);
-  await writeAuditLog(prisma, {
-    userId: actor.id,
-    action: 'BIN_CREATED',
-    entity: 'bin',
-    entityId: created.id,
-    new: serialized,
-    device: actor.device,
-    ip: actor.ip,
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.bin.create({ data: { locationId, code } });
+    const serialized = serializeBin(created);
+    await writeAuditLog(tx, {
+      userId: actor.id,
+      action: 'BIN_CREATED',
+      entity: 'bin',
+      entityId: created.id,
+      new: serialized,
+      device: actor.device,
+      ip: actor.ip,
+    });
+    return serialized;
   });
-  return serialized;
 }
 
 export async function updateBin(
@@ -244,7 +276,11 @@ export async function updateBin(
     throw new AppError(404, 'NOT_FOUND', 'Bin not found');
   }
 
-  const code = input.code.trim();
+  const code = assertNonEmptyString(input.code, 'code', {
+    maxLength: 32,
+    pattern: CODE_PATTERN,
+    patternMessage: 'Bin code may contain letters, numbers, hyphens, and underscores only',
+  });
   if (code !== existing.code) {
     const duplicate = await repo.findBinByCodeInLocation(locationId, code);
     if (duplicate && duplicate.id !== binId) {
@@ -254,19 +290,21 @@ export async function updateBin(
     }
   }
 
-  const updated = await repo.updateBin(binId, code);
-  const serialized = serializeBin(updated);
-  await writeAuditLog(prisma, {
-    userId: actor.id,
-    action: 'BIN_UPDATED',
-    entity: 'bin',
-    entityId: binId,
-    old: serializeBin(existing),
-    new: serialized,
-    device: actor.device,
-    ip: actor.ip,
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.bin.update({ where: { id: binId }, data: { code } });
+    const serialized = serializeBin(updated);
+    await writeAuditLog(tx, {
+      userId: actor.id,
+      action: 'BIN_UPDATED',
+      entity: 'bin',
+      entityId: binId,
+      old: serializeBin(existing),
+      new: serialized,
+      device: actor.device,
+      ip: actor.ip,
+    });
+    return serialized;
   });
-  return serialized;
 }
 
 export async function listCategories(params: {
@@ -290,8 +328,11 @@ export async function createCategory(
   input: { name: string; parentId?: string },
   actor: ActorMeta,
 ) {
-  if (input.parentId) {
-    const parent = await repo.findCategoryById(input.parentId);
+  const name = assertNonEmptyString(input.name, 'name', { maxLength: 120 });
+  const parentId =
+    input.parentId !== undefined ? assertUuid(input.parentId, 'parentId') : null;
+  if (parentId) {
+    const parent = await repo.findCategoryById(parentId);
     if (!parent) {
       throw new AppError(400, 'VALIDATION_ERROR', 'Parent category not found', [
         { field: 'parentId', message: 'Parent category does not exist' },
@@ -299,21 +340,20 @@ export async function createCategory(
     }
   }
 
-  const created = await repo.createCategory({
-    name: input.name.trim(),
-    parentId: input.parentId ?? null,
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.category.create({ data: { name, parentId } });
+    const serialized = serializeCategory(created);
+    await writeAuditLog(tx, {
+      userId: actor.id,
+      action: 'CATEGORY_CREATED',
+      entity: 'category',
+      entityId: created.id,
+      new: serialized,
+      device: actor.device,
+      ip: actor.ip,
+    });
+    return serialized;
   });
-  const serialized = serializeCategory(created);
-  await writeAuditLog(prisma, {
-    userId: actor.id,
-    action: 'CATEGORY_CREATED',
-    entity: 'category',
-    entityId: created.id,
-    new: serialized,
-    device: actor.device,
-    ip: actor.ip,
-  });
-  return serialized;
 }
 
 export async function updateCategory(
@@ -326,13 +366,24 @@ export async function updateCategory(
     throw new AppError(404, 'NOT_FOUND', 'Category not found');
   }
 
-  if (input.parentId !== undefined && input.parentId !== null) {
-    if (input.parentId === id) {
+  const name =
+    input.name !== undefined
+      ? assertNonEmptyString(input.name, 'name', { maxLength: 120 })
+      : undefined;
+  const parentId =
+    input.parentId !== undefined
+      ? input.parentId === null
+        ? null
+        : assertUuid(input.parentId, 'parentId')
+      : undefined;
+
+  if (parentId !== undefined && parentId !== null) {
+    if (parentId === id) {
       throw new AppError(400, 'VALIDATION_ERROR', 'Category cannot be its own parent', [
         { field: 'parentId', message: 'Cannot reference self' },
       ]);
     }
-    const parent = await repo.findCategoryById(input.parentId);
+    const parent = await repo.findCategoryById(parentId);
     if (!parent) {
       throw new AppError(400, 'VALIDATION_ERROR', 'Parent category not found', [
         { field: 'parentId', message: 'Parent category does not exist' },
@@ -340,22 +391,27 @@ export async function updateCategory(
     }
   }
 
-  const updated = await repo.updateCategory(id, {
-    ...(input.name !== undefined ? { name: input.name.trim() } : {}),
-    ...(input.parentId !== undefined ? { parentId: input.parentId } : {}),
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.category.update({
+      where: { id },
+      data: {
+        ...(name !== undefined ? { name } : {}),
+        ...(parentId !== undefined ? { parentId } : {}),
+      },
+    });
+    const serialized = serializeCategory(updated);
+    await writeAuditLog(tx, {
+      userId: actor.id,
+      action: 'CATEGORY_UPDATED',
+      entity: 'category',
+      entityId: id,
+      old: serializeCategory(existing),
+      new: serialized,
+      device: actor.device,
+      ip: actor.ip,
+    });
+    return serialized;
   });
-  const serialized = serializeCategory(updated);
-  await writeAuditLog(prisma, {
-    userId: actor.id,
-    action: 'CATEGORY_UPDATED',
-    entity: 'category',
-    entityId: id,
-    old: serializeCategory(existing),
-    new: serialized,
-    device: actor.device,
-    ip: actor.ip,
-  });
-  return serialized;
 }
 
 export async function listBrands(params: {
@@ -376,7 +432,7 @@ export async function listBrands(params: {
 }
 
 export async function createBrand(input: { name: string }, actor: ActorMeta) {
-  const name = input.name.trim();
+  const name = assertNonEmptyString(input.name, 'name', { maxLength: 120 });
   const duplicate = await repo.findBrandByName(name);
   if (duplicate) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Brand already exists', [
@@ -384,18 +440,20 @@ export async function createBrand(input: { name: string }, actor: ActorMeta) {
     ]);
   }
 
-  const created = await repo.createBrand(name);
-  const serialized = serializeBrand(created);
-  await writeAuditLog(prisma, {
-    userId: actor.id,
-    action: 'BRAND_CREATED',
-    entity: 'brand',
-    entityId: created.id,
-    new: serialized,
-    device: actor.device,
-    ip: actor.ip,
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.brand.create({ data: { name } });
+    const serialized = serializeBrand(created);
+    await writeAuditLog(tx, {
+      userId: actor.id,
+      action: 'BRAND_CREATED',
+      entity: 'brand',
+      entityId: created.id,
+      new: serialized,
+      device: actor.device,
+      ip: actor.ip,
+    });
+    return serialized;
   });
-  return serialized;
 }
 
 export async function updateBrand(id: string, input: { name: string }, actor: ActorMeta) {
@@ -404,7 +462,7 @@ export async function updateBrand(id: string, input: { name: string }, actor: Ac
     throw new AppError(404, 'NOT_FOUND', 'Brand not found');
   }
 
-  const name = input.name.trim();
+  const name = assertNonEmptyString(input.name, 'name', { maxLength: 120 });
   const duplicate = await repo.findBrandByName(name);
   if (duplicate && duplicate.id !== id) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Brand already exists', [
@@ -412,19 +470,21 @@ export async function updateBrand(id: string, input: { name: string }, actor: Ac
     ]);
   }
 
-  const updated = await repo.updateBrand(id, name);
-  const serialized = serializeBrand(updated);
-  await writeAuditLog(prisma, {
-    userId: actor.id,
-    action: 'BRAND_UPDATED',
-    entity: 'brand',
-    entityId: id,
-    old: serializeBrand(existing),
-    new: serialized,
-    device: actor.device,
-    ip: actor.ip,
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.brand.update({ where: { id }, data: { name } });
+    const serialized = serializeBrand(updated);
+    await writeAuditLog(tx, {
+      userId: actor.id,
+      action: 'BRAND_UPDATED',
+      entity: 'brand',
+      entityId: id,
+      old: serializeBrand(existing),
+      new: serialized,
+      device: actor.device,
+      ip: actor.ip,
+    });
+    return serialized;
   });
-  return serialized;
 }
 
 export async function listUnits(params: {
@@ -448,7 +508,8 @@ export async function createUnit(
   input: { name: string; symbol: string },
   actor: ActorMeta,
 ) {
-  const symbol = input.symbol.trim();
+  const name = assertNonEmptyString(input.name, 'name', { maxLength: 60 });
+  const symbol = assertNonEmptyString(input.symbol, 'symbol', { maxLength: 16 });
   const duplicate = await repo.findUnitBySymbol(symbol);
   if (duplicate) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Unit symbol already exists', [
@@ -456,21 +517,20 @@ export async function createUnit(
     ]);
   }
 
-  const created = await repo.createUnit({
-    name: input.name.trim(),
-    symbol,
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.unit.create({ data: { name, symbol } });
+    const serialized = serializeUnit(created);
+    await writeAuditLog(tx, {
+      userId: actor.id,
+      action: 'UNIT_CREATED',
+      entity: 'unit',
+      entityId: created.id,
+      new: serialized,
+      device: actor.device,
+      ip: actor.ip,
+    });
+    return serialized;
   });
-  const serialized = serializeUnit(created);
-  await writeAuditLog(prisma, {
-    userId: actor.id,
-    action: 'UNIT_CREATED',
-    entity: 'unit',
-    entityId: created.id,
-    new: serialized,
-    device: actor.device,
-    ip: actor.ip,
-  });
-  return serialized;
 }
 
 export async function updateUnit(
@@ -483,7 +543,14 @@ export async function updateUnit(
     throw new AppError(404, 'NOT_FOUND', 'Unit not found');
   }
 
-  const symbol = input.symbol !== undefined ? input.symbol.trim() : undefined;
+  const name =
+    input.name !== undefined
+      ? assertNonEmptyString(input.name, 'name', { maxLength: 60 })
+      : undefined;
+  const symbol =
+    input.symbol !== undefined
+      ? assertNonEmptyString(input.symbol, 'symbol', { maxLength: 16 })
+      : undefined;
   if (symbol !== undefined) {
     const duplicate = await repo.findUnitBySymbol(symbol);
     if (duplicate && duplicate.id !== id) {
@@ -493,20 +560,25 @@ export async function updateUnit(
     }
   }
 
-  const updated = await repo.updateUnit(id, {
-    ...(input.name !== undefined ? { name: input.name.trim() } : {}),
-    ...(symbol !== undefined ? { symbol } : {}),
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.unit.update({
+      where: { id },
+      data: {
+        ...(name !== undefined ? { name } : {}),
+        ...(symbol !== undefined ? { symbol } : {}),
+      },
+    });
+    const serialized = serializeUnit(updated);
+    await writeAuditLog(tx, {
+      userId: actor.id,
+      action: 'UNIT_UPDATED',
+      entity: 'unit',
+      entityId: id,
+      old: serializeUnit(existing),
+      new: serialized,
+      device: actor.device,
+      ip: actor.ip,
+    });
+    return serialized;
   });
-  const serialized = serializeUnit(updated);
-  await writeAuditLog(prisma, {
-    userId: actor.id,
-    action: 'UNIT_UPDATED',
-    entity: 'unit',
-    entityId: id,
-    old: serializeUnit(existing),
-    new: serialized,
-    device: actor.device,
-    ip: actor.ip,
-  });
-  return serialized;
 }

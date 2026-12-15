@@ -1,7 +1,9 @@
 import type { Prisma } from '@prisma/client';
 import { writeAuditLog } from '../../lib/audit.js';
 import { prisma } from '../../lib/db.js';
+import { AppError } from '../../lib/errors.js';
 import { decimalToQty } from '../../lib/serializers.js';
+import { assertNonEmptyString, assertQuantity } from '../../lib/validators.js';
 import type { ActorMeta } from '../master-data/service.js';
 import * as repo from './repo.js';
 
@@ -60,25 +62,63 @@ export async function updateSettings(
   input: SettingsDto,
   actor: ActorMeta,
 ): Promise<SettingsDto> {
-  const previous = await repo.findSystemSettings();
-  const updated = await repo.upsertSystemSettings({
-    transferApprovalQty: input.transferApprovalQty,
-    adjustmentApprovalQty: input.adjustmentApprovalQty,
-    photoRequiredAboveQty: input.photoRequiredAboveQty,
-    reasonCodes: input.reasonCodes as unknown as Prisma.InputJsonValue,
+  const transferApprovalQty = assertQuantity(input.transferApprovalQty, 'transferApprovalQty', {
+    min: 0,
+    max: 1_000_000,
   });
+  const adjustmentApprovalQty = assertQuantity(
+    input.adjustmentApprovalQty,
+    'adjustmentApprovalQty',
+    { min: 0, max: 1_000_000 },
+  );
+  const photoRequiredAboveQty = assertQuantity(
+    input.photoRequiredAboveQty,
+    'photoRequiredAboveQty',
+    { min: 0, max: 1_000_000 },
+  );
 
-  const serialized = serializeSettings(updated);
-  await writeAuditLog(prisma, {
-    userId: actor.id,
-    action: 'SETTINGS_UPDATED',
-    entity: 'settings',
-    entityId: updated.id,
-    old: previous ? serializeSettings(previous) : undefined,
-    new: serialized,
-    device: actor.device,
-    ip: actor.ip,
+  if (!Array.isArray(input.reasonCodes) || input.reasonCodes.length > 100) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'reasonCodes must contain at most 100 entries', [
+      { field: 'reasonCodes', message: 'Must be an array of at most 100 entries' },
+    ]);
+  }
+  const normalizedReasonCodes = input.reasonCodes.map((rc, i) => ({
+    code: assertNonEmptyString(rc.code, `reasonCodes.${i}.code`, { maxLength: 64 }),
+    label: assertNonEmptyString(rc.label, `reasonCodes.${i}.label`, { maxLength: 120 }),
+    appliesTo: Array.isArray(rc.appliesTo) ? rc.appliesTo : [],
+  }));
+
+  return prisma.$transaction(async (tx) => {
+    const previous = await tx.setting.findUnique({ where: { key: 'system' } });
+    const updated = await tx.setting.upsert({
+      where: { key: 'system' },
+      update: {
+        transferApprovalQty,
+        adjustmentApprovalQty,
+        photoRequiredAboveQty,
+        reasonCodes: normalizedReasonCodes as unknown as Prisma.InputJsonValue,
+      },
+      create: {
+        key: 'system',
+        transferApprovalQty,
+        adjustmentApprovalQty,
+        photoRequiredAboveQty,
+        reasonCodes: normalizedReasonCodes as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    const serialized = serializeSettings(updated);
+    await writeAuditLog(tx, {
+      userId: actor.id,
+      action: 'SETTINGS_UPDATED',
+      entity: 'settings',
+      entityId: updated.id,
+      old: previous ? serializeSettings(previous) : undefined,
+      new: serialized,
+      device: actor.device,
+      ip: actor.ip,
+    });
+
+    return serialized;
   });
-
-  return serialized;
 }

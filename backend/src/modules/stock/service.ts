@@ -2,6 +2,13 @@ import type { MovementType, Prisma } from '@prisma/client';
 import { writeAuditLog } from '../../lib/audit.js';
 import { AppError } from '../../lib/errors.js';
 import { decimalToQty, type StockHealth } from '../../lib/serializers.js';
+import {
+  assertNonEmptyString,
+  assertOptionalString,
+  assertQuantity,
+  assertStockLines,
+  assertUuid,
+} from '../../lib/validators.js';
 import type { AuthUser } from '../../lib/types.js';
 import { getAllowedLocationIds } from '../../middleware/location-scope.js';
 import {
@@ -587,10 +594,13 @@ export async function postOpeningStock(
   },
   actor: ActorMeta & { name: string },
 ): Promise<SerializedMovement[]> {
-  for (const line of input.lines) {
+  const locationId = assertUuid(input.locationId, 'locationId');
+  const lines = assertStockLines(input.lines);
+
+  for (const line of lines) {
     const existing = await repo.findExistingOpeningMovement(tx, {
       itemId: line.itemId,
-      locationId: input.locationId,
+      locationId,
       binId: line.binId ?? null,
     });
     if (existing) {
@@ -604,10 +614,10 @@ export async function postOpeningStock(
 
   return postMovement(
     tx,
-    input.lines.map((line) => ({
+    lines.map((line) => ({
       type: 'OPENING',
       itemId: line.itemId,
-      locationId: input.locationId,
+      locationId,
       binId: line.binId ?? null,
       qty: line.qty,
       reasonCode: 'OPENING_BALANCE',
@@ -627,16 +637,20 @@ export async function postStockIn(
   user: AuthUser,
   actor: ActorMeta & { name: string },
 ): Promise<SerializedMovement[]> {
+  const locationId = assertUuid(input.locationId, 'locationId');
+  const lines = assertStockLines(input.lines);
+  const note = assertOptionalString(input.note, 'note', { maxLength: 1000 }) ?? null;
+
   const movements = await postMovement(
     tx,
-    input.lines.map((line) => ({
+    lines.map((line) => ({
       type: 'STOCK_IN',
       itemId: line.itemId,
-      locationId: input.locationId,
+      locationId,
       binId: line.binId ?? null,
       qty: line.qty,
       reasonCode: 'SUPPLIER_RECEIPT',
-      note: input.note ?? null,
+      note,
     })),
     actor,
   );
@@ -649,7 +663,7 @@ export async function postStockIn(
         select: { id: true },
       }),
       tx.location.findUnique({
-        where: { id: input.locationId },
+        where: { id: locationId },
         select: { name: true },
       }),
     ]);
@@ -683,7 +697,10 @@ export async function postStockOut(
   },
   actor: ActorMeta & { name: string },
 ): Promise<SerializedMovement[]> {
-  const trimmedReason = input.reasonCode?.trim();
+  const locationId = assertUuid(input.locationId, 'locationId');
+  const lines = assertStockLines(input.lines);
+  const trimmedReason = assertOptionalString(input.reasonCode, 'reasonCode', { maxLength: 64 });
+  const note = assertOptionalString(input.note, 'note', { maxLength: 1000 }) ?? null;
   if (input.purpose === 'OTHER' && !trimmedReason) {
     throw new AppError(409, 'REASON_REQUIRED', 'reasonCode is required when purpose is OTHER', [
       { field: 'reasonCode', message: 'Required when purpose is OTHER' },
@@ -692,14 +709,14 @@ export async function postStockOut(
 
   return postMovement(
     tx,
-    input.lines.map((line) => ({
+    lines.map((line) => ({
       type: 'STOCK_OUT',
       itemId: line.itemId,
-      locationId: input.locationId,
+      locationId,
       binId: line.binId ?? null,
       qty: -Math.abs(line.qty),
       reasonCode: trimmedReason || input.purpose,
-      note: input.note ?? null,
+      note,
     })),
     actor,
   );
@@ -718,18 +735,16 @@ export async function postStockAdjustment(
   user: AuthUser,
   actor: ActorMeta & { name: string },
 ): Promise<SerializedMovement> {
-  if (input.qtyDelta === 0) {
-    throw new AppError(409, 'INVALID_STATE', 'Adjustment quantity cannot be zero');
-  }
-
-  const trimmedReason = input.reasonCode.trim();
-  if (!trimmedReason) {
-    throw new AppError(409, 'REASON_REQUIRED', 'reasonCode is required for adjustments');
-  }
+  const locationId = assertUuid(input.locationId, 'locationId');
+  const itemId = assertUuid(input.itemId, 'itemId');
+  const binId = input.binId !== undefined ? assertUuid(input.binId, 'binId') : null;
+  const qtyDelta = assertQuantity(input.qtyDelta, 'qtyDelta', { nonZero: true });
+  const trimmedReason = assertNonEmptyString(input.reasonCode, 'reasonCode', { maxLength: 64 });
+  const note = assertOptionalString(input.note, 'note', { maxLength: 1000 }) ?? null;
 
   if (
     user.role === 'STAFF' &&
-    Math.abs(input.qtyDelta) > user.permissions.approvalLimitQty
+    Math.abs(qtyDelta) > user.permissions.approvalLimitQty
   ) {
     throw new AppError(
       403,
@@ -743,12 +758,12 @@ export async function postStockAdjustment(
     [
       {
         type: 'ADJUSTMENT',
-        itemId: input.itemId,
-        locationId: input.locationId,
-        binId: input.binId ?? null,
-        qty: input.qtyDelta,
+        itemId,
+        locationId,
+        binId,
+        qty: qtyDelta,
         reasonCode: trimmedReason,
-        note: input.note ?? null,
+        note,
         approvedById: user.id,
       },
     ],
@@ -769,8 +784,16 @@ export async function postBinMove(
   },
   actor: ActorMeta & { name: string },
 ): Promise<SerializedMovement[]> {
-  if (input.fromBinId === input.toBinId) {
-    throw new AppError(409, 'INVALID_STATE', 'Source and destination bins must be different');
+  const locationId = assertUuid(input.locationId, 'locationId');
+  const itemId = assertUuid(input.itemId, 'itemId');
+  const fromBinId = assertUuid(input.fromBinId, 'fromBinId');
+  const toBinId = assertUuid(input.toBinId, 'toBinId');
+  const qty = assertQuantity(input.qty, 'qty', { positiveOnly: true });
+
+  if (fromBinId === toBinId) {
+    throw new AppError(409, 'INVALID_STATE', 'Source and destination bins must be different', [
+      { field: 'toBinId', message: 'Destination bin must differ from source bin' },
+    ]);
   }
 
   return postMovement(
@@ -778,18 +801,18 @@ export async function postBinMove(
     [
       {
         type: 'BIN_MOVE',
-        itemId: input.itemId,
-        locationId: input.locationId,
-        binId: input.fromBinId,
-        qty: -Math.abs(input.qty),
+        itemId,
+        locationId,
+        binId: fromBinId,
+        qty: -qty,
         reasonCode: 'BIN_MOVE_OUT',
       },
       {
         type: 'BIN_MOVE',
-        itemId: input.itemId,
-        locationId: input.locationId,
-        binId: input.toBinId,
-        qty: Math.abs(input.qty),
+        itemId,
+        locationId,
+        binId: toBinId,
+        qty,
         reasonCode: 'BIN_MOVE_IN',
       },
     ],
@@ -803,6 +826,7 @@ export async function reverseMovement(
   input: { note: string },
   actor: ActorMeta & { name: string },
 ): Promise<SerializedMovement> {
+  const note = assertNonEmptyString(input.note, 'note', { maxLength: 1000 });
   const original = await tx.stockMovement.findUnique({
     where: { id: movementId },
   });
@@ -830,7 +854,7 @@ export async function reverseMovement(
         binId: original.binId,
         qty: -decimalToQty(original.qty),
         reasonCode: original.reasonCode,
-        note: input.note.trim(),
+        note,
         approvedById: actor.id,
         reversalOfId: original.id,
       },

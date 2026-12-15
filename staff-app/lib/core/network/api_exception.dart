@@ -19,6 +19,24 @@ class ApiException implements Exception {
   /// True when the request failed before receiving any HTTP response (timeout, offline, etc.).
   bool get isNoResponse => statusCode == null;
 
+  /// Maps backend `error.details` (`[{ field, message }]`) into a field -> message map.
+  Map<String, String> get fieldErrors {
+    final map = <String, String>{};
+    for (final entry in details) {
+      if (entry is Map) {
+        final field = entry['field'];
+        final msg = entry['message'];
+        if (field is String &&
+            field.isNotEmpty &&
+            msg is String &&
+            msg.isNotEmpty) {
+          map[field] = msg;
+        }
+      }
+    }
+    return map;
+  }
+
   String get friendlyMessage {
     switch (code) {
       case 'INVALID_CREDENTIALS':

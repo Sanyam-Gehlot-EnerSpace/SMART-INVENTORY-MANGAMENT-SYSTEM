@@ -2,6 +2,13 @@ import type { Prisma, TransferStatus } from '@prisma/client';
 import { writeAuditLog } from '../../lib/audit.js';
 import { AppError } from '../../lib/errors.js';
 import { decimalToQty } from '../../lib/serializers.js';
+import {
+  assertNonEmptyString,
+  assertOptionalString,
+  assertQuantity,
+  assertStockLines,
+  assertUuid,
+} from '../../lib/validators.js';
 import type { AuthUser } from '../../lib/types.js';
 import {
   assertLocationAccess,
@@ -268,23 +275,28 @@ export async function createTransfer(
   user: AuthUser,
   actor: ActorMeta & { name: string },
 ) {
-  assertLocationAccess(user, input.fromLocationId);
+  const fromLocationId = assertUuid(input.fromLocationId, 'fromLocationId');
+  const toLocationId = assertUuid(input.toLocationId, 'toLocationId');
+  const validatedLines = assertStockLines(input.lines);
 
-  if (input.fromLocationId === input.toLocationId) {
+  assertLocationAccess(user, fromLocationId);
+
+  if (fromLocationId === toLocationId) {
     throw new AppError(
       409,
       'INVALID_STATE',
       'Source and destination locations must be different',
+      [{ field: 'toLocationId', message: 'Destination must differ from source location' }],
     );
   }
 
   const [fromLoc, toLoc] = await Promise.all([
     tx.location.findUnique({
-      where: { id: input.fromLocationId },
+      where: { id: fromLocationId },
       select: { id: true, name: true, active: true, allowNegative: true },
     }),
     tx.location.findUnique({
-      where: { id: input.toLocationId },
+      where: { id: toLocationId },
       select: { id: true, name: true, active: true },
     }),
   ]);
@@ -298,7 +310,7 @@ export async function createTransfer(
 
   // Merge duplicate itemId lines cleanly
   const mergedQtyByItem = new Map<string, number>();
-  for (const line of input.lines) {
+  for (const line of validatedLines) {
     mergedQtyByItem.set(
       line.itemId,
       decimalToQty((mergedQtyByItem.get(line.itemId) ?? 0) + line.qty),
@@ -325,8 +337,8 @@ export async function createTransfer(
   const created = await tx.transfer.create({
     data: {
       number: transferNumber,
-      fromLocationId: input.fromLocationId,
-      toLocationId: input.toLocationId,
+      fromLocationId,
+      toLocationId,
       status: initialStatus,
       createdById: user.id,
       lines: {
@@ -345,7 +357,7 @@ export async function createTransfer(
     for (const line of mergedLines) {
       await reserveSourceStock(tx, {
         itemId: line.itemId,
-        locationId: input.fromLocationId,
+        locationId: fromLocationId,
         qty: line.qty,
         allowNegative: fromLoc.allowNegative,
       });
@@ -355,7 +367,7 @@ export async function createTransfer(
     for (const line of mergedLines) {
       const chunks = await allocateLocationStock(tx, {
         itemId: line.itemId,
-        locationId: input.fromLocationId,
+        locationId: fromLocationId,
         qty: line.qty,
         allowNegative: fromLoc.allowNegative,
       });
@@ -363,7 +375,7 @@ export async function createTransfer(
         movementLines.push({
           type: 'TRANSFER_OUT',
           itemId: line.itemId,
-          locationId: input.fromLocationId,
+          locationId: fromLocationId,
           binId: c.binId,
           qty: -c.qty,
           reasonCode: 'TRANSFER_DISPATCH',
@@ -376,7 +388,7 @@ export async function createTransfer(
 
     await postMovement(tx, movementLines, actor);
     await notifyLocationStaff(tx, {
-      locationId: input.toLocationId,
+      locationId: toLocationId,
       title: `Incoming transfer ${created.number}`,
       body: `${created.number} dispatched from ${fromLoc.name}`,
       refId: created.id,
@@ -477,12 +489,14 @@ export async function decideTransfer(
     });
   }
 
+  const decisionComment = assertOptionalString(input.comment, 'comment', { maxLength: 1000 }) ?? null;
+
   const updated = await tx.transfer.update({
     where: { id },
     data: {
       status: nextStatus,
       decidedById: adminUser.id,
-      decisionComment: input.comment?.trim() || null,
+      decisionComment,
       decidedAt: new Date(),
     },
     include: repo.TRANSFER_INCLUDE,
@@ -532,14 +546,20 @@ export async function receiveTransfer(
   const transferLinesByItem = new Map(existing.lines.map((l) => [l.itemId, l]));
   const receivedByItem = new Map<string, number>();
 
-  for (const line of input.lines) {
-    if (!transferLinesByItem.has(line.itemId)) {
+  for (let i = 0; i < input.lines.length; i++) {
+    const line = input.lines[i]!;
+    const itemId = assertUuid(line.itemId, `lines.${i}.itemId`);
+    const receivedQty = assertQuantity(line.receivedQty, `lines.${i}.receivedQty`, {
+      min: 0,
+      max: 1_000_000,
+    });
+    if (!transferLinesByItem.has(itemId)) {
       throw new AppError(409, 'INVALID_STATE', 'Item is not part of this transfer');
     }
-    if (receivedByItem.has(line.itemId)) {
+    if (receivedByItem.has(itemId)) {
       throw new AppError(409, 'INVALID_STATE', 'Duplicate itemId in receive lines');
     }
-    receivedByItem.set(line.itemId, decimalToQty(line.receivedQty));
+    receivedByItem.set(itemId, receivedQty);
   }
 
   const movementLines: PostMovementLine[] = [];
@@ -616,6 +636,7 @@ export async function resolveTransfer(
   adminUser: AuthUser,
   actor: ActorMeta & { name: string },
 ) {
+  const note = assertNonEmptyString(input.note, 'note', { maxLength: 1000 });
   await tx.$queryRaw`SELECT id FROM transfers WHERE id = ${id}::uuid FOR UPDATE`;
   const existing = await tx.transfer.findUnique({
     where: { id },
@@ -652,7 +673,7 @@ export async function resolveTransfer(
           binId: null,
           qty: diff,
           reasonCode: 'TRANSFER_MISMATCH_RETURN',
-          note: input.note.trim(),
+          note,
           approvedById: adminUser.id,
           referenceType: 'TRANSFER',
           referenceId: existing.id,
@@ -672,7 +693,7 @@ export async function resolveTransfer(
             binId: c.binId,
             qty: -c.qty,
             reasonCode: 'TRANSFER_MISMATCH_OVERAGE',
-            note: input.note.trim(),
+            note,
             approvedById: adminUser.id,
             referenceType: 'TRANSFER',
             referenceId: existing.id,

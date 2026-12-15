@@ -47,62 +47,85 @@ class ActivityScreen extends ConsumerWidget {
                 );
               }
 
-              return ListView.separated(
-                padding: const EdgeInsets.all(AppSpace.xl),
-                itemCount: moves.length,
-                separatorBuilder: (_, _) =>
-                    const SizedBox(height: AppSpace.md),
-                itemBuilder: (context, index) {
-                  final m = moves[index];
-                  final qtyText =
-                      '${m.qty > 0 ? '+' : ''}${m.qty == m.qty.toInt() ? m.qty.toInt() : m.qty}';
-                  return GlassCard(
-                    padding: const EdgeInsets.all(AppSpace.lg),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                m.itemName,
-                                style: AppText.body.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  color: tokens.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: AppSpace.xs),
-                              Text(
-                                '${m.type} · ${fmt.format(m.createdAt.toLocal())}',
-                                style: AppText.bodySm.copyWith(
-                                  color: tokens.textSecondary,
-                                ),
-                              ),
-                              if (m.note != null && m.note!.isNotEmpty) ...[
-                                const SizedBox(height: AppSpace.xs),
+              final notifier = ref.read(myActivityProvider.notifier);
+              final showLoader = notifier.hasMore;
+              return NotificationListener<ScrollNotification>(
+                onNotification: (notification) {
+                  if (notification.metrics.pixels >=
+                      notification.metrics.maxScrollExtent - 200) {
+                    notifier.loadMore();
+                  }
+                  return false;
+                },
+                child: ListView.separated(
+                  padding: const EdgeInsets.all(AppSpace.xl),
+                  itemCount: moves.length + (showLoader ? 1 : 0),
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: AppSpace.md),
+                  itemBuilder: (context, index) {
+                    if (index >= moves.length) {
+                      return const Padding(
+                        padding: EdgeInsets.symmetric(vertical: AppSpace.md),
+                        child: Center(
+                          child: SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        ),
+                      );
+                    }
+                    final m = moves[index];
+                    final qtyText =
+                        '${m.qty > 0 ? '+' : ''}${m.qty == m.qty.toInt() ? m.qty.toInt() : m.qty}';
+                    return GlassCard(
+                      padding: const EdgeInsets.all(AppSpace.lg),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
                                 Text(
-                                  m.note!,
-                                  style: AppText.bodySm.copyWith(
-                                    color: tokens.textTertiary,
+                                  m.itemName,
+                                  style: AppText.body.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: tokens.textPrimary,
                                   ),
                                 ),
+                                const SizedBox(height: AppSpace.xs),
+                                Text(
+                                  '${m.type} · ${fmt.format(m.createdAt.toLocal())}',
+                                  style: AppText.bodySm.copyWith(
+                                    color: tokens.textSecondary,
+                                  ),
+                                ),
+                                if (m.note != null && m.note!.isNotEmpty) ...[
+                                  const SizedBox(height: AppSpace.xs),
+                                  Text(
+                                    m.note!,
+                                    style: AppText.bodySm.copyWith(
+                                      color: tokens.textTertiary,
+                                    ),
+                                  ),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
-                        ),
-                        Text(
-                          qtyText,
-                          style: AppText.mono.copyWith(
-                            color: m.qty >= 0
-                                ? AppColors.healthy
-                                : AppColors.critical,
+                          Text(
+                            qtyText,
+                            style: AppText.mono.copyWith(
+                              color: m.qty >= 0
+                                  ? AppColors.healthy
+                                  : AppColors.critical,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
+                        ],
+                      ),
+                    );
+                  },
+                ),
               );
             },
           ),

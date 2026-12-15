@@ -3,6 +3,7 @@ import { env } from '../../config/env.js';
 import { writeAuditLog } from '../../lib/audit.js';
 import { prisma } from '../../lib/db.js';
 import { AppError } from '../../lib/errors.js';
+import { assertNonEmptyString, assertPasswordStrength } from '../../lib/validators.js';
 import {
   generateRefreshToken,
   hashToken,
@@ -44,7 +45,9 @@ export async function login(params: {
   device?: string;
   ip?: string;
 }): Promise<LoginResult> {
-  const user = await repo.findUserByIdentifier(params.identifier);
+  const identifier = assertNonEmptyString(params.identifier, 'identifier', { maxLength: 160 });
+  const password = assertNonEmptyString(params.password, 'password', { maxLength: 128 });
+  const user = await repo.findUserByIdentifier(identifier);
 
   if (!user) {
     throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email/phone or password');
@@ -62,7 +65,7 @@ export async function login(params: {
     throw new AppError(401, 'UNAUTHENTICATED', 'Account is not active');
   }
 
-  const passwordMatches = await argon2.verify(user.passwordHash, params.password);
+  const passwordMatches = await argon2.verify(user.passwordHash, password);
   if (!passwordMatches) {
     const nextFailedLogins = user.failedLogins + 1;
     const shouldLock = nextFailedLogins >= MAX_FAILED_LOGINS;
@@ -286,19 +289,29 @@ export async function changePassword(params: {
   device?: string;
   ip?: string;
 }): Promise<void> {
+  const currentPassword = assertNonEmptyString(params.currentPassword, 'currentPassword', {
+    maxLength: 128,
+  });
+  const newPassword = assertPasswordStrength(params.newPassword, 'newPassword');
+  if (currentPassword === newPassword) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'New password must differ from current password', [
+      { field: 'newPassword', message: 'Must be different from current password' },
+    ]);
+  }
+
   const user = await repo.findUserById(params.userId);
   if (!user || user.status !== 'ACTIVE') {
     throw new AppError(401, 'UNAUTHENTICATED', 'Missing or invalid access token');
   }
 
-  const matches = await argon2.verify(user.passwordHash, params.currentPassword);
+  const matches = await argon2.verify(user.passwordHash, currentPassword);
   if (!matches) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Current password is incorrect', [
       { field: 'currentPassword', message: 'Current password is incorrect' },
     ]);
   }
 
-  const newHash = await argon2.hash(params.newPassword);
+  const newHash = await argon2.hash(newPassword);
   await repo.updatePassword(user.id, newHash);
 
   await writeAuditLog(prisma, {

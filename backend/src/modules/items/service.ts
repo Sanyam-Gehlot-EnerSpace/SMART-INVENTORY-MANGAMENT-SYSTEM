@@ -3,6 +3,13 @@ import { writeAuditLog } from '../../lib/audit.js';
 import { prisma } from '../../lib/db.js';
 import { AppError } from '../../lib/errors.js';
 import { decimalToQty, isPrismaUniqueConstraintError } from '../../lib/serializers.js';
+import {
+  assertHttpUrl,
+  assertNonEmptyString,
+  assertOptionalString,
+  assertQuantity,
+  assertUuid,
+} from '../../lib/validators.js';
 import type { AuthUser } from '../../lib/types.js';
 import { executeIdempotent } from '../../middleware/idempotency.js';
 import { getAllowedLocationIds } from '../../middleware/location-scope.js';
@@ -27,7 +34,13 @@ function parseMoneyString(value: string | undefined, field: string): string | un
       { field, message: 'Must be a non-negative decimal string with up to 2 decimals' },
     ]);
   }
-  return Number(trimmed).toFixed(2);
+  const numeric = Number(trimmed);
+  if (!Number.isFinite(numeric) || numeric > 99_999_999.99) {
+    throw new AppError(400, 'VALIDATION_ERROR', `${field} exceeds maximum allowed price`, [
+      { field, message: 'Must be at most 99999999.99' },
+    ]);
+  }
+  return numeric.toFixed(2);
 }
 
 async function assertReferencesExist(params: {
@@ -193,15 +206,20 @@ export async function createItem(
   user: AuthUser,
   actor: ActorMeta,
 ) {
-  const sku = input.sku.trim();
-  const barcode = input.barcode?.trim() ? input.barcode.trim() : null;
+  const sku = assertNonEmptyString(input.sku, 'sku', { maxLength: 64 });
+  const name = assertNonEmptyString(input.name, 'name', { maxLength: 120 });
+  const barcode = assertOptionalString(input.barcode, 'barcode', { maxLength: 64 }) ?? null;
+  const categoryId = assertUuid(input.categoryId, 'categoryId');
+  const brandId = input.brandId !== undefined ? assertUuid(input.brandId, 'brandId') : null;
+  const unitId = assertUuid(input.unitId, 'unitId');
+  const imageUrl = assertHttpUrl(input.imageUrl, 'imageUrl') ?? null;
   const costPrice = parseMoneyString(input.costPrice, 'costPrice') ?? null;
   const sellingPrice = parseMoneyString(input.sellingPrice, 'sellingPrice') ?? null;
 
   await assertReferencesExist({
-    categoryId: input.categoryId,
-    brandId: input.brandId ?? null,
-    unitId: input.unitId,
+    categoryId,
+    brandId,
+    unitId,
   });
 
   if (await repo.findItemBySku(sku)) {
@@ -218,30 +236,35 @@ export async function createItem(
 
   let created;
   try {
-    created = await repo.createItem({
-      sku,
-      name: input.name.trim(),
-      barcode,
-      categoryId: input.categoryId,
-      brandId: input.brandId ?? null,
-      unitId: input.unitId,
-      imageUrl: input.imageUrl?.trim() ? input.imageUrl.trim() : null,
-      costPrice,
-      sellingPrice,
+    created = await prisma.$transaction(async (tx) => {
+      const row = await tx.item.create({
+        data: {
+          sku,
+          name,
+          barcode,
+          categoryId,
+          brandId,
+          unitId,
+          imageUrl,
+          costPrice,
+          sellingPrice,
+          archived: false,
+        },
+      });
+      await writeAuditLog(tx, {
+        userId: actor.id,
+        action: 'ITEM_CREATED',
+        entity: 'item',
+        entityId: row.id,
+        new: { id: row.id, sku: row.sku, name: row.name, barcode: row.barcode },
+        device: actor.device,
+        ip: actor.ip,
+      });
+      return row;
     });
   } catch (err) {
     mapItemUniqueError(err);
   }
-
-  await writeAuditLog(prisma, {
-    userId: actor.id,
-    action: 'ITEM_CREATED',
-    entity: 'item',
-    entityId: created.id,
-    new: { id: created.id, sku: created.sku, name: created.name, barcode: created.barcode },
-    device: actor.device,
-    ip: actor.ip,
-  });
 
   return serializeItem(created, user);
 }
@@ -268,17 +291,31 @@ export async function updateItem(
     throw new AppError(404, 'NOT_FOUND', 'Item not found');
   }
 
-  const sku = input.sku !== undefined ? input.sku.trim() : undefined;
-  const trimmedBarcode = input.barcode !== undefined ? input.barcode.trim() : undefined;
-  const barcode =
-    trimmedBarcode !== undefined ? (trimmedBarcode.length > 0 ? trimmedBarcode : null) : undefined;
+  const sku =
+    input.sku !== undefined ? assertNonEmptyString(input.sku, 'sku', { maxLength: 64 }) : undefined;
+  const name =
+    input.name !== undefined
+      ? assertNonEmptyString(input.name, 'name', { maxLength: 120 })
+      : undefined;
+  const trimmedBarcode =
+    input.barcode !== undefined ? assertOptionalString(input.barcode, 'barcode', { maxLength: 64 }) : undefined;
+  const barcode = input.barcode !== undefined ? (trimmedBarcode ?? null) : undefined;
+  const categoryId =
+    input.categoryId !== undefined ? assertUuid(input.categoryId, 'categoryId') : undefined;
+  const brandId =
+    input.brandId !== undefined ? assertUuid(input.brandId, 'brandId') : undefined;
+  const unitId = input.unitId !== undefined ? assertUuid(input.unitId, 'unitId') : undefined;
+  const imageUrl =
+    input.imageUrl !== undefined
+      ? (assertHttpUrl(input.imageUrl, 'imageUrl') ?? null)
+      : undefined;
   const costPrice = parseMoneyString(input.costPrice, 'costPrice');
   const sellingPrice = parseMoneyString(input.sellingPrice, 'sellingPrice');
 
   await assertReferencesExist({
-    categoryId: input.categoryId,
-    brandId: input.brandId,
-    unitId: input.unitId,
+    categoryId,
+    brandId,
+    unitId,
   });
 
   if (sku !== undefined && sku !== existing.sku) {
@@ -301,34 +338,37 @@ export async function updateItem(
 
   let updated;
   try {
-    updated = await repo.updateItem(id, {
-      ...(sku !== undefined ? { sku } : {}),
-      ...(input.name !== undefined ? { name: input.name.trim() } : {}),
-      ...(barcode !== undefined ? { barcode } : {}),
-      ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
-      ...(input.brandId !== undefined ? { brandId: input.brandId } : {}),
-      ...(input.unitId !== undefined ? { unitId: input.unitId } : {}),
-      ...(input.imageUrl !== undefined
-        ? { imageUrl: input.imageUrl.trim() || null }
-        : {}),
-      ...(costPrice !== undefined ? { costPrice } : {}),
-      ...(sellingPrice !== undefined ? { sellingPrice } : {}),
-      ...(input.archived !== undefined ? { archived: input.archived } : {}),
+    updated = await prisma.$transaction(async (tx) => {
+      const row = await tx.item.update({
+        where: { id },
+        data: {
+          ...(sku !== undefined ? { sku } : {}),
+          ...(name !== undefined ? { name } : {}),
+          ...(barcode !== undefined ? { barcode } : {}),
+          ...(categoryId !== undefined ? { categoryId } : {}),
+          ...(brandId !== undefined ? { brandId } : {}),
+          ...(unitId !== undefined ? { unitId } : {}),
+          ...(imageUrl !== undefined ? { imageUrl } : {}),
+          ...(costPrice !== undefined ? { costPrice } : {}),
+          ...(sellingPrice !== undefined ? { sellingPrice } : {}),
+          ...(input.archived !== undefined ? { archived: input.archived } : {}),
+        },
+      });
+      await writeAuditLog(tx, {
+        userId: actor.id,
+        action: 'ITEM_UPDATED',
+        entity: 'item',
+        entityId: id,
+        old: { sku: existing.sku, name: existing.name, archived: existing.archived },
+        new: { sku: row.sku, name: row.name, archived: row.archived },
+        device: actor.device,
+        ip: actor.ip,
+      });
+      return row;
     });
   } catch (err) {
     mapItemUniqueError(err);
   }
-
-  await writeAuditLog(prisma, {
-    userId: actor.id,
-    action: 'ITEM_UPDATED',
-    entity: 'item',
-    entityId: id,
-    old: { sku: existing.sku, name: existing.name, archived: existing.archived },
-    new: { sku: updated.sku, name: updated.name, archived: updated.archived },
-    device: actor.device,
-    ip: actor.ip,
-  });
 
   return serializeItem(updated, user);
 }
@@ -343,13 +383,32 @@ export async function setItemReorderRules(
     throw new AppError(404, 'NOT_FOUND', 'Item not found');
   }
 
-  // Deduplicate by locationId (last entry wins if repeated) and verify locations exist.
+  if (!Array.isArray(rules) || rules.length > 100) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Reorder rules must contain at most 100 entries', [
+      { field: 'rules', message: 'Must be an array of at most 100 entries' },
+    ]);
+  }
+
+  // Deduplicate by locationId (last entry wins if repeated) and validate bounds.
   const dedupedMap = new Map<
     string,
     { locationId: string; min: number; max: number; reorderLevel: number }
   >();
-  for (const rule of rules) {
-    dedupedMap.set(rule.locationId, rule);
+  for (let i = 0; i < rules.length; i++) {
+    const rule = rules[i]!;
+    const locationId = assertUuid(rule.locationId, `rules.${i}.locationId`);
+    const min = assertQuantity(rule.min, `rules.${i}.min`, { min: 0, max: 1_000_000 });
+    const max = assertQuantity(rule.max, `rules.${i}.max`, { min: 0, max: 1_000_000 });
+    const reorderLevel = assertQuantity(rule.reorderLevel, `rules.${i}.reorderLevel`, {
+      min: 0,
+      max: 1_000_000,
+    });
+    if (max < min) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'max must be greater than or equal to min', [
+        { field: `rules.${i}.max`, message: 'Must be greater than or equal to min' },
+      ]);
+    }
+    dedupedMap.set(locationId, { locationId, min, max, reorderLevel });
   }
   const dedupedRules = [...dedupedMap.values()];
 

@@ -106,6 +106,10 @@ class _ItemSheetState extends ConsumerState<ItemSheet> {
                                       .resolve(widget.lookup.item.imageUrl!)
                                       .toString(),
                                   fit: BoxFit.cover,
+                                  memCacheWidth: 168,
+                                  memCacheHeight: 168,
+                                  fadeInDuration:
+                                      const Duration(milliseconds: 120),
                                   errorWidget: (_, _, _) => Icon(
                                     Icons.inventory_2_outlined,
                                     color: tokens.textSecondary,

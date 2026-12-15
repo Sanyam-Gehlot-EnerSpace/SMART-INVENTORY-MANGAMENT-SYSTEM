@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { KeyRound, LogOut, Menu, Moon, Package2, Search, Sun, X } from 'lucide-react';
+import { ErrorBoundary, PageSkeleton } from '../components/ErrorBoundary';
 import { Badge, Button, cn } from '../components/ui';
 import { useAuth } from '../features/auth';
 import { GlobalSearchDialog } from '../features/inventory';
@@ -187,7 +188,11 @@ export function AppShell() {
         )}
 
         <main id="main-content" tabIndex={-1} className="flex-1 outline-none">
-          <Outlet />
+          <ErrorBoundary>
+            <Suspense fallback={<PageSkeleton />}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
 

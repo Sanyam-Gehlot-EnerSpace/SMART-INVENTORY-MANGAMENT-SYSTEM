@@ -59,6 +59,7 @@ export function useLocations(q?: string, purpose?: 'destination') {
       apiRequest<LocationsListResponse>(
         `/locations${buildQuery({ limit: 100, q, purpose })}`,
       ),
+    staleTime: 5 * 60_000,
   });
 }
 
@@ -94,6 +95,7 @@ export function useBins(locationId: string | null, q?: string) {
       apiRequest<BinsListResponse>(
         `/locations/${locationId}/bins${buildQuery({ limit: 100, q })}`,
       ),
+    staleTime: 5 * 60_000,
   });
 }
 
@@ -126,6 +128,7 @@ export function useCategories(q?: string) {
     queryKey: masterDataKeys.categories(q),
     queryFn: () =>
       apiRequest<CategoriesListResponse>(`/categories${buildQuery({ limit: 100, q })}`),
+    staleTime: 5 * 60_000,
   });
 }
 
@@ -164,6 +167,7 @@ export function useBrands(q?: string) {
     queryKey: masterDataKeys.brands(q),
     queryFn: () =>
       apiRequest<BrandsListResponse>(`/brands${buildQuery({ limit: 100, q })}`),
+    staleTime: 5 * 60_000,
   });
 }
 
@@ -196,6 +200,7 @@ export function useUnits(q?: string) {
     queryKey: masterDataKeys.units(q),
     queryFn: () =>
       apiRequest<UnitsListResponse>(`/units${buildQuery({ limit: 100, q })}`),
+    staleTime: 5 * 60_000,
   });
 }
 

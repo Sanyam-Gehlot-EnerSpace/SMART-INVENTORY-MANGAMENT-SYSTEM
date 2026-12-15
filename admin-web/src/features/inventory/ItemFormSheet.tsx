@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useIdempotencyKey } from '../../api/use-idempotency-key';
-import { isApiError } from '../../api/errors';
+import { extractFieldErrors, isApiError } from '../../api/errors';
 import {
   Button,
   DialogHeader,
@@ -90,6 +90,7 @@ export function ItemFormSheet({
 
   const { data: binsData } = useBins(openingLocationId || null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const addRule = () => {
     const used = new Set(rules.map((r) => r.locationId));
@@ -112,15 +113,22 @@ export function ItemFormSheet({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    setFieldErrors({});
 
-    if (!sku.trim() || !name.trim() || !categoryId || !unitId) {
-      setFormError('SKU, name, category, and unit are required.');
-      return;
-    }
+    const nextFieldErrors: Record<string, string> = {};
+    if (!sku.trim()) nextFieldErrors.sku = 'SKU is required.';
+    if (!name.trim()) nextFieldErrors.name = 'Item name is required.';
+    if (!categoryId) nextFieldErrors.categoryId = 'Category is required.';
+    if (!unitId) nextFieldErrors.unitId = 'Unit is required.';
 
     const parsedOpeningQty = openingQty.trim() ? Number(openingQty) : 0;
     if (!item && openingLocationId && (!Number.isFinite(parsedOpeningQty) || parsedOpeningQty <= 0)) {
-      setFormError('Opening stock quantity must be greater than 0.');
+      nextFieldErrors.openingQty = 'Opening stock quantity must be greater than 0.';
+    }
+
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      setFormError('Please check the highlighted fields.');
       return;
     }
 
@@ -188,6 +196,7 @@ export function ItemFormSheet({
     } catch (err) {
       if (isApiError(err)) {
         markOpeningRejected();
+        setFieldErrors(extractFieldErrors(err));
         setFormError(err.message);
       } else {
         setFormError('Unable to save item.');
@@ -219,48 +228,55 @@ export function ItemFormSheet({
 
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <FormField label="SKU" required>
-            {({ id }) => (
+          <FormField label="SKU" error={fieldErrors.sku} required>
+            {({ id, describedBy, hasError }) => (
               <Input
                 id={id}
                 value={sku}
                 onChange={(e) => setSku(e.target.value)}
                 placeholder="SKU-001"
+                hasError={hasError}
+                aria-describedby={describedBy}
                 className="font-mono"
               />
             )}
           </FormField>
 
-          <FormField label="Barcode">
-            {({ id }) => (
+          <FormField label="Barcode" error={fieldErrors.barcode}>
+            {({ id, describedBy, hasError }) => (
               <Input
                 id={id}
                 value={barcode}
                 onChange={(e) => setBarcode(e.target.value)}
                 placeholder="8901234567890"
+                hasError={hasError}
+                aria-describedby={describedBy}
                 className="font-mono"
               />
             )}
           </FormField>
         </div>
 
-        <FormField label="Item Name" required>
-          {({ id }) => (
+        <FormField label="Item Name" error={fieldErrors.name} required>
+          {({ id, describedBy, hasError }) => (
             <Input
               id={id}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Cordless Drill 18V"
+              hasError={hasError}
+              aria-describedby={describedBy}
             />
           )}
         </FormField>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <FormField label="Category" required>
-            {({ id }) => (
+          <FormField label="Category" error={fieldErrors.categoryId} required>
+            {({ id, hasError }) => (
               <Select
                 id={id}
                 value={categoryId}
+                hasError={hasError}
                 onChange={(e) => setCategoryId(e.target.value)}
               >
                 <option value="">Select...</option>
@@ -286,9 +302,14 @@ export function ItemFormSheet({
             )}
           </FormField>
 
-          <FormField label="Unit" required>
-            {({ id }) => (
-              <Select id={id} value={unitId} onChange={(e) => setUnitId(e.target.value)}>
+          <FormField label="Unit" error={fieldErrors.unitId} required>
+            {({ id, hasError }) => (
+              <Select
+                id={id}
+                value={unitId}
+                hasError={hasError}
+                onChange={(e) => setUnitId(e.target.value)}
+              >
                 <option value="">Select...</option>
                 {units.map((u) => (
                   <option key={u.id} value={u.id}>
@@ -301,26 +322,30 @@ export function ItemFormSheet({
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <FormField label="Selling Price">
-            {({ id }) => (
+          <FormField label="Selling Price" error={fieldErrors.sellingPrice}>
+            {({ id, describedBy, hasError }) => (
               <Input
                 id={id}
                 value={sellingPrice}
                 onChange={(e) => setSellingPrice(e.target.value)}
                 placeholder="1250.50"
+                hasError={hasError}
+                aria-describedby={describedBy}
                 className="font-mono"
               />
             )}
           </FormField>
 
           {canViewCost && (
-            <FormField label="Cost Price">
-              {({ id }) => (
+            <FormField label="Cost Price" error={fieldErrors.costPrice}>
+              {({ id, describedBy, hasError }) => (
                 <Input
                   id={id}
                   value={costPrice}
                   onChange={(e) => setCostPrice(e.target.value)}
                   placeholder="950.00"
+                  hasError={hasError}
+                  aria-describedby={describedBy}
                   className="font-mono"
                 />
               )}
@@ -328,7 +353,7 @@ export function ItemFormSheet({
           )}
         </div>
 
-        <FormField label="Product Image (jpg/png, max 5 MB)">
+        <FormField label="Product Image (jpg/png, max 5 MB)" error={fieldErrors.imageUrl}>
           {({ id }) => (
             <div className="flex flex-wrap items-center gap-3">
               <input
@@ -356,6 +381,9 @@ export function ItemFormSheet({
                 <img
                   src={imageUrl}
                   alt="Item preview"
+                  width={40}
+                  height={40}
+                  loading="lazy"
                   className="h-10 w-10 rounded-[var(--radius-bar)] object-cover border border-[var(--border-hairline)]"
                 />
               )}

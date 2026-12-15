@@ -118,13 +118,35 @@ class _MyRequestsScreenState extends ConsumerState<MyRequestsScreen> {
                       );
                     }
 
-                    return ListView.separated(
-                      padding: const EdgeInsets.all(AppSpace.xl),
-                      itemCount: list.length,
-                      separatorBuilder: (_, _) =>
-                          const SizedBox(height: AppSpace.md),
-                      itemBuilder: (context, index) {
-                        final req = list[index];
+                    final notifier = ref.read(myRequestsProvider.notifier);
+                    final showLoader = notifier.hasMore;
+                    return NotificationListener<ScrollNotification>(
+                      onNotification: (notification) {
+                        if (notification.metrics.pixels >=
+                            notification.metrics.maxScrollExtent - 200) {
+                          notifier.loadMore();
+                        }
+                        return false;
+                      },
+                      child: ListView.separated(
+                        padding: const EdgeInsets.all(AppSpace.xl),
+                        itemCount: list.length + (showLoader ? 1 : 0),
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: AppSpace.md),
+                        itemBuilder: (context, index) {
+                          if (index >= list.length) {
+                            return const Padding(
+                              padding: EdgeInsets.symmetric(vertical: AppSpace.md),
+                              child: Center(
+                                child: SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                              ),
+                            );
+                          }
+                          final req = list[index];
                         final canEdit = req.status == 'SENT_BACK';
                         final canCancel = req.status == 'PENDING' ||
                             req.status == 'SENT_BACK';
@@ -207,14 +229,15 @@ class _MyRequestsScreenState extends ConsumerState<MyRequestsScreen> {
                           ),
                         );
                       },
-                    );
-                  },
-                ),
+                    ),
+                  );
+                },
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
-    );
+    ),
+  );
   }
 }

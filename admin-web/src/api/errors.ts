@@ -51,3 +51,19 @@ export class ApiError extends Error {
 export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
 }
+
+export function extractFieldErrors(error: unknown): Record<string, string> {
+  if (!isApiError(error) || !Array.isArray(error.details)) {
+    return {};
+  }
+  const map: Record<string, string> = {};
+  for (const entry of error.details) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const field = entry.field;
+    const message = entry.message;
+    if (typeof field === 'string' && field.length > 0 && typeof message === 'string' && message.length > 0) {
+      map[field] = message;
+    }
+  }
+  return map;
+}

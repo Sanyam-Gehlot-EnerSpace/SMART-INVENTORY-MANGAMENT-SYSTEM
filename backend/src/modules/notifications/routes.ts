@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { parsePagination } from '../../lib/paginate.js';
 import { sendData, sendList } from '../../lib/respond.js';
 import { authenticate } from '../../middleware/auth.js';
+import { uuidParamHandler } from '../../middleware/validate-params.js';
 import * as notificationsService from './service.js';
 
 function parseOptionalBoolean(val: unknown): boolean | undefined {
@@ -19,6 +20,7 @@ function parseOptionalBoolean(val: unknown): boolean | undefined {
 
 export const router = Router();
 router.use(authenticate);
+router.param('id', uuidParamHandler('id'));
 
 router.get('/', async (req, res, next) => {
   try {

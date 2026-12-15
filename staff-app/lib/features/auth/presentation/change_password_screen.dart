@@ -100,6 +100,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                     AppTextField(
                       controller: _currentController,
                       label: 'Current password',
+                      errorText: authState.fieldErrors['currentPassword'],
                       obscureText: true,
                       textInputAction: TextInputAction.next,
                       enabled: !authState.isLoading,
@@ -111,6 +112,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                     AppTextField(
                       controller: _newController,
                       label: 'New password',
+                      errorText: authState.fieldErrors['newPassword'],
                       obscureText: true,
                       textInputAction: TextInputAction.next,
                       enabled: !authState.isLoading,

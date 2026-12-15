@@ -12,6 +12,7 @@ export function useSettings() {
   return useQuery({
     queryKey: ['settings'],
     queryFn: () => apiRequest<SettingsResponse>('/settings'),
+    staleTime: 5 * 60_000,
   });
 }
 

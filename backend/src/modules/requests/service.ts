@@ -4,6 +4,13 @@ import { writeAuditLog } from '../../lib/audit.js';
 import { prisma } from '../../lib/db.js';
 import { AppError } from '../../lib/errors.js';
 import { decimalToQty } from '../../lib/serializers.js';
+import {
+  assertNonEmptyString,
+  assertOptionalString,
+  assertQuantity,
+  assertUrlList,
+  assertUuid,
+} from '../../lib/validators.js';
 import type { AuthUser } from '../../lib/types.js';
 import type { ActorMeta } from '../master-data/service.js';
 import { getSettings } from '../settings/service.js';
@@ -65,8 +72,14 @@ async function validateRequestInput(
   validationStatus: 400 | 409 = 400,
 ) {
   const validationCode = validationStatus === 400 ? 'VALIDATION_ERROR' : 'INVALID_STATE';
+  const locationId = assertUuid(input.locationId, 'locationId');
+  const binId = input.binId !== undefined ? assertUuid(input.binId, 'binId') : undefined;
+  assertOptionalString(input.note, 'note', { maxLength: 1000 });
+  assertOptionalString(input.reasonCode, 'reasonCode', { maxLength: 64 });
+  assertUrlList(input.photoUrls, 'photoUrls', 10);
+
   const location = await tx.location.findUnique({
-    where: { id: input.locationId },
+    where: { id: locationId },
     select: { id: true, name: true, active: true, allowNegative: true },
   });
   if (!location) {
@@ -76,12 +89,12 @@ async function validateRequestInput(
     throw new AppError(409, 'INVALID_STATE', 'Location is inactive');
   }
 
-  if (input.binId) {
+  if (binId) {
     const bin = await tx.bin.findUnique({
-      where: { id: input.binId },
+      where: { id: binId },
       select: { id: true, locationId: true },
     });
-    if (!bin || bin.locationId !== input.locationId) {
+    if (!bin || bin.locationId !== locationId) {
       throw new AppError(409, 'INVALID_STATE', 'Bin does not belong to this location');
     }
   }
@@ -100,21 +113,29 @@ async function validateRequestInput(
         { field: 'newItem', message: 'Required for NEW_ITEM' },
       ]);
     }
+    assertNonEmptyString(input.newItem.name, 'newItem.name', { maxLength: 120 });
+    const categoryId = assertUuid(input.newItem.categoryId, 'newItem.categoryId');
+    const unitId = assertUuid(input.newItem.unitId, 'newItem.unitId');
+    const barcode = assertOptionalString(input.newItem.barcode, 'newItem.barcode', {
+      maxLength: 64,
+    });
+
     const [cat, unit] = await Promise.all([
-      tx.category.findUnique({ where: { id: input.newItem.categoryId }, select: { id: true } }),
-      tx.unit.findUnique({ where: { id: input.newItem.unitId }, select: { id: true } }),
+      tx.category.findUnique({ where: { id: categoryId }, select: { id: true } }),
+      tx.unit.findUnique({ where: { id: unitId }, select: { id: true } }),
     ]);
     if (!cat || !unit) {
       throw new AppError(validationStatus, validationCode, 'Invalid categoryId or unitId for newItem');
     }
-    const barcode = input.newItem.barcode?.trim();
     if (barcode) {
       const existingBarcode = await tx.item.findUnique({
         where: { barcode },
         select: { id: true },
       });
       if (existingBarcode) {
-        throw new AppError(409, 'DUPLICATE_BARCODE', 'An item with this barcode already exists');
+        throw new AppError(409, 'DUPLICATE_BARCODE', 'An item with this barcode already exists', [
+          { field: 'newItem.barcode', message: 'Barcode already exists' },
+        ]);
       }
     }
     return { location, item: null, normalizedQtyDelta: null as number | null };
@@ -125,8 +146,9 @@ async function validateRequestInput(
       { field: 'itemId', message: 'Required' },
     ]);
   }
+  const itemId = assertUuid(input.itemId, 'itemId');
   const item = await tx.item.findUnique({
-    where: { id: input.itemId },
+    where: { id: itemId },
     select: { id: true, name: true },
   });
   if (!item) {
@@ -139,6 +161,7 @@ async function validateRequestInput(
         { field: 'qtyDelta', message: 'Must be non-zero' },
       ]);
     }
+    assertQuantity(input.qtyDelta, 'qtyDelta', { nonZero: true });
   } else if (input.qtyDelta === undefined || input.qtyDelta <= 0) {
     throw new AppError(
       validationStatus,
@@ -146,6 +169,8 @@ async function validateRequestInput(
       `Positive qtyDelta is required for ${input.type} requests`,
       [{ field: 'qtyDelta', message: 'Must be greater than 0' }],
     );
+  } else {
+    assertQuantity(input.qtyDelta, 'qtyDelta', { positiveOnly: true });
   }
 
   if (!input.reasonCode?.trim()) {
@@ -548,7 +573,7 @@ export async function decideRequest(
     throw new AppError(409, 'INVALID_STATE', 'Only PENDING requests can be decided');
   }
 
-  const comment = input.comment?.trim();
+  const comment = assertOptionalString(input.comment, 'comment', { maxLength: 1000 });
   if (input.decision !== 'APPROVE' && !comment) {
     throw new AppError(
       422,
@@ -556,6 +581,9 @@ export async function decideRequest(
       'Comment is required when rejecting or sending back a request',
       [{ field: 'comment', message: 'Comment is required' }],
     );
+  }
+  if (input.qtyDelta !== undefined) {
+    assertQuantity(input.qtyDelta, 'qtyDelta', { nonZero: true });
   }
 
   let nextStatus: RequestStatus;

@@ -121,6 +121,8 @@ model RefreshToken {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([expiresAt])
+  @@index([userId, revokedAt])
   @@map("refresh_tokens")
 }
 
@@ -237,6 +239,8 @@ model Item {
   transferLines  TransferLine[]
   requests       Request[]
 
+  @@index([archived, sku])
+  @@index([categoryId, archived])
   @@map("items")
 }
 
@@ -272,6 +276,8 @@ model StockBalance {
   location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
   bin      Bin?     @relation(fields: [binId], references: [id], onDelete: SetNull)
 
+  @@index([locationId, itemId])
+  @@index([itemId])
   @@unique([itemId, locationId, binId], map: "stock_balances_item_location_bin_key")
   @@map("stock_balances")
 }
@@ -302,6 +308,9 @@ model StockMovement {
   reversals  StockMovement[] @relation("MovementReversal")
 
   @@index([itemId, locationId, createdAt])
+  @@index([createdAt(sort: Desc)])
+  @@index([locationId, createdAt(sort: Desc)])
+  @@index([type, createdAt(sort: Desc)])
   @@index([userId])
   @@index([reversalOfId])
   @@map("stock_movements")
@@ -335,6 +344,8 @@ model Transfer {
   @@index([status])
   @@index([fromLocationId])
   @@index([toLocationId])
+  @@index([toLocationId, status])
+  @@index([createdAt(sort: Desc)])
   @@map("transfers")
 }
 
@@ -382,6 +393,8 @@ model Request {
 
   @@index([status])
   @@index([requestedById])
+  @@index([locationId, status, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
   @@map("requests")
 }
 
@@ -416,6 +429,7 @@ model IdempotencyKey {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, key])
+  @@index([createdAt])
   @@map("idempotency_keys")
 }
 

@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -90,51 +88,40 @@ class FloatingPillNavBar extends StatelessWidget {
         children: [
           Container(
             decoration: BoxDecoration(
+              color: tokens.card.withValues(alpha: 0.96),
               borderRadius: BorderRadius.circular(AppRadius.pill),
+              border: Border.all(color: tokens.cardBorder),
               boxShadow: AppShadow.float,
             ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.pill),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpace.sm,
-                    vertical: AppSpace.sm,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tokens.card.withValues(alpha: 0.88),
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                    border: Border.all(color: tokens.cardBorder),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      _NavSlot(
-                        tab: tabs[0],
-                        selected: currentIndex == 0,
-                        onTap: () => onSelect(0),
-                      ),
-                      _NavSlot(
-                        tab: tabs[1],
-                        selected: currentIndex == 1,
-                        onTap: () => onSelect(1),
-                      ),
-                      const SizedBox(width: 72),
-                      _NavSlot(
-                        tab: tabs[3],
-                        selected: currentIndex == 3,
-                        onTap: () => onSelect(3),
-                      ),
-                      _NavSlot(
-                        tab: tabs[4],
-                        selected: currentIndex == 4,
-                        onTap: () => onSelect(4),
-                      ),
-                    ],
-                  ),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpace.sm,
+              vertical: AppSpace.sm,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                _NavSlot(
+                  tab: tabs[0],
+                  selected: currentIndex == 0,
+                  onTap: () => onSelect(0),
                 ),
-              ),
+                _NavSlot(
+                  tab: tabs[1],
+                  selected: currentIndex == 1,
+                  onTap: () => onSelect(1),
+                ),
+                const SizedBox(width: 72),
+                _NavSlot(
+                  tab: tabs[3],
+                  selected: currentIndex == 3,
+                  onTap: () => onSelect(3),
+                ),
+                _NavSlot(
+                  tab: tabs[4],
+                  selected: currentIndex == 4,
+                  onTap: () => onSelect(4),
+                ),
+              ],
             ),
           ),
           Positioned(

@@ -3,10 +3,12 @@ import { Router, type Request } from 'express';
 import { parsePagination } from '../../lib/paginate.js';
 import { sendData, sendList } from '../../lib/respond.js';
 import type { StockHealth } from '../../lib/serializers.js';
+import { assertDateRange, assertOptionalString, assertUuid } from '../../lib/validators.js';
 import { authenticate } from '../../middleware/auth.js';
 import { executeIdempotent, idempotency } from '../../middleware/idempotency.js';
 import { requireLocationScope } from '../../middleware/location-scope.js';
 import { requireAdmin, requirePermission } from '../../middleware/permission.js';
+import { uuidParamHandler } from '../../middleware/validate-params.js';
 import * as stockService from './service.js';
 
 function actorFromReq(req: Request) {
@@ -20,16 +22,24 @@ function actorFromReq(req: Request) {
 
 export const router = Router();
 router.use(authenticate);
+router.param('id', uuidParamHandler('id'));
 
 router.get('/', async (req, res, next) => {
   try {
     const pagination = parsePagination(req.query as Record<string, unknown>);
-    const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+    const q = assertOptionalString(req.query.q, 'q', { maxLength: 100 });
     const locationId =
-      typeof req.query.locationId === 'string' ? req.query.locationId : undefined;
-    const itemId = typeof req.query.itemId === 'string' ? req.query.itemId : undefined;
+      typeof req.query.locationId === 'string' && req.query.locationId.length > 0
+        ? assertUuid(req.query.locationId, 'locationId')
+        : undefined;
+    const itemId =
+      typeof req.query.itemId === 'string' && req.query.itemId.length > 0
+        ? assertUuid(req.query.itemId, 'itemId')
+        : undefined;
     const categoryId =
-      typeof req.query.categoryId === 'string' ? req.query.categoryId : undefined;
+      typeof req.query.categoryId === 'string' && req.query.categoryId.length > 0
+        ? assertUuid(req.query.categoryId, 'categoryId')
+        : undefined;
     const health =
       typeof req.query.health === 'string'
         ? (req.query.health as StockHealth)
@@ -48,14 +58,20 @@ router.get('/', async (req, res, next) => {
 router.get('/movements', async (req, res, next) => {
   try {
     const pagination = parsePagination(req.query as Record<string, unknown>);
-    const q = typeof req.query.q === 'string' ? req.query.q : undefined;
-    const itemId = typeof req.query.itemId === 'string' ? req.query.itemId : undefined;
+    const q = assertOptionalString(req.query.q, 'q', { maxLength: 100 });
+    const itemId =
+      typeof req.query.itemId === 'string' && req.query.itemId.length > 0
+        ? assertUuid(req.query.itemId, 'itemId')
+        : undefined;
     const locationId =
-      typeof req.query.locationId === 'string' ? req.query.locationId : undefined;
+      typeof req.query.locationId === 'string' && req.query.locationId.length > 0
+        ? assertUuid(req.query.locationId, 'locationId')
+        : undefined;
     const type =
       typeof req.query.type === 'string' ? (req.query.type as MovementType) : undefined;
     const from = typeof req.query.from === 'string' ? req.query.from : undefined;
     const to = typeof req.query.to === 'string' ? req.query.to : undefined;
+    assertDateRange(from, to);
 
     const result = await stockService.listMovements(
       { ...pagination, q, itemId, locationId, type, from, to },

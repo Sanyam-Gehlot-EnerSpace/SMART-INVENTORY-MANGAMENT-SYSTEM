@@ -4,6 +4,13 @@ import argon2 from 'argon2';
 import { writeAuditLog } from '../../lib/audit.js';
 import { prisma } from '../../lib/db.js';
 import { AppError } from '../../lib/errors.js';
+import {
+  assertEmail,
+  assertNonEmptyString,
+  assertOptionalPhone,
+  assertQuantity,
+  assertUuid,
+} from '../../lib/validators.js';
 import type { UserPermissions } from '../../lib/types.js';
 import * as repo from './repo.js';
 import { normalizePermissions, serializeUser, type SerializedUser } from './serializer.js';
@@ -35,7 +42,14 @@ function generateTempPassword(): string {
 }
 
 async function assertValidLocationIds(locationIds: string[]): Promise<string[]> {
-  const uniqueIds = [...new Set(locationIds)];
+  if (!Array.isArray(locationIds)) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'locationIds must be an array', [
+      { field: 'locationIds', message: 'Must be an array of location IDs' },
+    ]);
+  }
+  const uniqueIds = [
+    ...new Set(locationIds.map((id, i) => assertUuid(id, `locationIds.${i}`))),
+  ];
   if (uniqueIds.length === 0) {
     return [];
   }
@@ -88,8 +102,9 @@ export async function createUser(
   },
   actor: { id: string; device?: string; ip?: string },
 ): Promise<SerializedUser & { tempPassword: string }> {
-  const email = input.email.trim().toLowerCase();
-  const phone = input.phone?.trim() ? input.phone.trim() : null;
+  const name = assertNonEmptyString(input.name, 'name', { maxLength: 120 });
+  const email = assertEmail(input.email, 'email');
+  const phone = assertOptionalPhone(input.phone, 'phone') ?? null;
 
   const existingByEmail = await repo.findUserByEmail(email);
   if (existingByEmail) {
@@ -111,9 +126,13 @@ export async function createUser(
   const tempPassword = generateTempPassword();
   const passwordHash = await argon2.hash(tempPassword);
   const normalizedPermissions = normalizePermissions(input.permissions);
+  assertQuantity(normalizedPermissions.approvalLimitQty, 'permissions.approvalLimitQty', {
+    min: 0,
+    max: 1_000_000,
+  });
 
   const created = await repo.createUser({
-    name: input.name.trim(),
+    name,
     email,
     phone,
     passwordHash,
@@ -157,7 +176,11 @@ export async function updateUser(
     throw new AppError(404, 'NOT_FOUND', 'User not found');
   }
 
-  const email = input.email !== undefined ? input.email.trim().toLowerCase() : undefined;
+  const name =
+    input.name !== undefined
+      ? assertNonEmptyString(input.name, 'name', { maxLength: 120 })
+      : undefined;
+  const email = input.email !== undefined ? assertEmail(input.email, 'email') : undefined;
   if (email !== undefined && email !== existing.email) {
     const duplicate = await repo.findUserByEmail(email);
     if (duplicate && duplicate.id !== id) {
@@ -167,8 +190,10 @@ export async function updateUser(
     }
   }
 
-  const trimmedPhone = input.phone !== undefined ? input.phone.trim() : undefined;
-  const phone = trimmedPhone !== undefined ? (trimmedPhone.length > 0 ? trimmedPhone : null) : undefined;
+  const parsedPhone =
+    input.phone !== undefined ? assertOptionalPhone(input.phone, 'phone') : undefined;
+  const phone =
+    input.phone !== undefined ? (parsedPhone ?? null) : undefined;
   if (phone && phone !== existing.phone) {
     const duplicate = await repo.findUserByPhone(phone);
     if (duplicate && duplicate.id !== id) {
@@ -183,17 +208,22 @@ export async function updateUser(
       ? await assertValidLocationIds(input.locationIds)
       : undefined;
 
-  const nextPermissions =
-    input.permissions !== undefined
-      ? (normalizePermissions(input.permissions) as unknown as Prisma.InputJsonValue)
-      : undefined;
+  let nextPermissions: Prisma.InputJsonValue | undefined;
+  if (input.permissions !== undefined) {
+    const normalized = normalizePermissions(input.permissions);
+    assertQuantity(normalized.approvalLimitQty, 'permissions.approvalLimitQty', {
+      min: 0,
+      max: 1_000_000,
+    });
+    nextPermissions = normalized as unknown as Prisma.InputJsonValue;
+  }
 
   const shouldResetFailedLogins = input.status === 'ACTIVE' && existing.failedLogins > 0;
   const shouldRevokeTokens =
     input.status !== undefined && input.status !== 'ACTIVE';
 
   const updated = await repo.updateUser(id, {
-    name: input.name !== undefined ? input.name.trim() : undefined,
+    name,
     email,
     phone,
     role: input.role,

@@ -1,10 +1,12 @@
 import { Router, type Request } from 'express';
 import { parsePagination } from '../../lib/paginate.js';
 import { sendData, sendList } from '../../lib/respond.js';
+import { assertOptionalString, assertUuid } from '../../lib/validators.js';
 import { authenticate } from '../../middleware/auth.js';
 import { idempotency } from '../../middleware/idempotency.js';
 import { requireAdmin, requirePermission } from '../../middleware/permission.js';
 import * as csvImport from './csv-import.js';
+import { uuidParamHandler } from '../../middleware/validate-params.js';
 import * as itemsService from './service.js';
 
 function actorFromReq(req: Request) {
@@ -30,13 +32,16 @@ function parseOptionalBoolean(val: unknown): boolean | undefined {
 
 export const router = Router();
 router.use(authenticate);
+router.param('id', uuidParamHandler('id'));
 
 router.get('/', async (req, res, next) => {
   try {
     const pagination = parsePagination(req.query as Record<string, unknown>);
-    const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+    const q = assertOptionalString(req.query.q, 'q', { maxLength: 100 });
     const categoryId =
-      typeof req.query.categoryId === 'string' ? req.query.categoryId : undefined;
+      typeof req.query.categoryId === 'string' && req.query.categoryId.length > 0
+        ? assertUuid(req.query.categoryId, 'categoryId')
+        : undefined;
     const archived = parseOptionalBoolean(req.query.archived);
 
     const result = await itemsService.listItems(
@@ -97,7 +102,17 @@ router.post('/import', requireAdmin, idempotency, async (req, res, next) => {
 
 router.get('/lookup', async (req, res, next) => {
   try {
-    const code = String(req.query.code ?? '');
+    const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
+    if (!code || code.length > 64) {
+      res.status(400).json({
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Lookup code must be between 1 and 64 characters',
+          details: [{ field: 'code', message: 'Must be 1-64 characters' }],
+        },
+      });
+      return;
+    }
     const result = await itemsService.lookupItem(code, req.user!);
     sendData(res, result);
   } catch (err) {

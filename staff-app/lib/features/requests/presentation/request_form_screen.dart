@@ -72,6 +72,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
   bool _uploadingPhoto = false;
   bool _submitting = false;
   String? _errorMessage;
+  Map<String, String> _fieldErrors = const {};
   _RequestSubmissionSnapshot? _pendingSubmission;
   bool _lastSubmitWasNoResponse = false;
   bool _lastSubmitWasServerRejection = false;
@@ -374,6 +375,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
     setState(() {
       _submitting = true;
       _errorMessage = null;
+      _fieldErrors = const {};
     });
 
     try {
@@ -428,6 +430,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
         setState(() {
           _lastSubmitWasNoResponse = e.isNoResponse;
           _lastSubmitWasServerRejection = e.isServerRejection;
+          _fieldErrors = e.fieldErrors;
           _errorMessage = e.isNoResponse
               ? '${e.friendlyMessage} Retry sends the exact same request safely.'
               : e.friendlyMessage;
@@ -506,12 +509,15 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                             controller: _newNameController,
                             label: 'Item name',
                             hint: 'Heavy Duty Gloves',
+                            errorText: _fieldErrors['newItem.name'],
                           ),
                           const SizedBox(height: AppSpace.md),
                           DropdownButtonFormField<String>(
                             initialValue: _newCategoryId,
-                            decoration:
-                                const InputDecoration(labelText: 'Category'),
+                            decoration: InputDecoration(
+                              labelText: 'Category',
+                              errorText: _fieldErrors['newItem.categoryId'],
+                            ),
                             items: _categories
                                 .map(
                                   (c) => DropdownMenuItem(
@@ -526,8 +532,10 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                           const SizedBox(height: AppSpace.md),
                           DropdownButtonFormField<String>(
                             initialValue: _newUnitId,
-                            decoration:
-                                const InputDecoration(labelText: 'Unit'),
+                            decoration: InputDecoration(
+                              labelText: 'Unit',
+                              errorText: _fieldErrors['newItem.unitId'],
+                            ),
                             items: _units
                                 .map(
                                   (u) => DropdownMenuItem(
@@ -543,6 +551,8 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                             controller: _newBarcodeController,
                             label: 'Barcode (optional)',
                             hint: '8901234567899',
+                            errorText: _fieldErrors['newItem.barcode'] ??
+                                _fieldErrors['barcode'],
                           ),
                         ],
                       ),
@@ -628,6 +638,15 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                               ),
                             ],
                           ),
+                          if (_fieldErrors['qtyDelta'] != null) ...[
+                            const SizedBox(height: AppSpace.xs),
+                            Text(
+                              _fieldErrors['qtyDelta']!,
+                              style: AppText.bodySm.copyWith(
+                                color: AppColors.critical,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -717,6 +736,7 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
                     controller: _noteController,
                     label: 'Note',
                     hint: 'Describe the issue or count difference',
+                    errorText: _fieldErrors['note'],
                   ),
                   const SizedBox(height: AppSpace.xl),
                   PillButton(

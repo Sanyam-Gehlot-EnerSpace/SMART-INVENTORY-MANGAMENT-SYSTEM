@@ -17,6 +17,7 @@ class AuthState {
     this.selectedLocation,
     this.isLoading = false,
     this.errorMessage,
+    this.fieldErrors = const {},
     this.twoFactorChallengeToken,
   });
 
@@ -26,6 +27,7 @@ class AuthState {
   final Location? selectedLocation;
   final bool isLoading;
   final String? errorMessage;
+  final Map<String, String> fieldErrors;
   final String? twoFactorChallengeToken;
 
   AuthState copyWith({
@@ -36,6 +38,7 @@ class AuthState {
     bool clearSelectedLocation = false,
     bool? isLoading,
     String? errorMessage,
+    Map<String, String>? fieldErrors,
     bool clearError = false,
     String? twoFactorChallengeToken,
     bool clearTwoFactorChallenge = false,
@@ -49,6 +52,7 @@ class AuthState {
           : (selectedLocation ?? this.selectedLocation),
       isLoading: isLoading ?? this.isLoading,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      fieldErrors: clearError ? const {} : (fieldErrors ?? this.fieldErrors),
       twoFactorChallengeToken: clearTwoFactorChallenge
           ? null
           : (twoFactorChallengeToken ?? this.twoFactorChallengeToken),

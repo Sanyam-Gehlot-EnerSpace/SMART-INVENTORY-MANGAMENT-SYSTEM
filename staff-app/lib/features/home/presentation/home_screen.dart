@@ -17,12 +17,16 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final authState = ref.watch(authControllerProvider);
+    final userName = ref.watch(
+      authControllerProvider.select((s) => s.user?.name),
+    );
+    final location = ref.watch(
+      authControllerProvider.select((s) => s.selectedLocation),
+    );
     final homeAsync = ref.watch(homeControllerProvider);
     final tokens = context.tokens;
 
-    final firstName = (authState.user?.name ?? 'Staff').split(' ').first;
-    final location = authState.selectedLocation;
+    final firstName = (userName ?? 'Staff').split(' ').first;
 
     return Scaffold(
       appBar: AppBar(

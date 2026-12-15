@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../../core/models/master_data.dart';
+import '../../../core/models/paginated_list.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/storage/stock_cache_repository.dart';
 import '../domain/item.dart';
@@ -41,8 +42,30 @@ class RemoteItemsRepository implements ItemsRepository {
     String? query,
     StockHealth? health,
   }) async {
+    final page = await listStockPage(
+      locationId: locationId,
+      categoryId: categoryId,
+      query: query,
+      health: health,
+      page: 1,
+      limit: 100,
+    );
+    return page.items;
+  }
+
+  Future<PaginatedList<StockLevel>> listStockPage({
+    String? locationId,
+    String? categoryId,
+    String? query,
+    StockHealth? health,
+    int page = 1,
+    int limit = 20,
+  }) async {
     try {
-      final params = <String, dynamic>{};
+      final params = <String, dynamic>{
+        'page': page,
+        'limit': limit,
+      };
       if (locationId != null && locationId.isNotEmpty) {
         params['locationId'] = locationId;
       }
@@ -61,25 +84,40 @@ class RemoteItemsRepository implements ItemsRepository {
         queryParameters: params,
       );
       final list = response.data?['data'] as List<dynamic>? ?? const [];
+      final meta = response.data?['meta'] as Map<String, dynamic>?;
+      final total = (meta?['total'] as num?)?.toInt() ?? list.length;
       final levels = list
           .map((e) => StockLevel.fromJson(e as Map<String, dynamic>))
           .toList();
-      if (cache != null &&
+      if (page == 1 &&
+          cache != null &&
           categoryId == null &&
           (query == null || query.trim().isEmpty) &&
           health == null) {
         await cache!.cacheStockLevels(levels);
       }
-      return levels;
+      return PaginatedList<StockLevel>(
+        items: levels,
+        page: page,
+        limit: limit,
+        total: total,
+      );
     } on DioException catch (e) {
       final apiErr = ApiException.fromDioException(e);
-      if (apiErr.code == 'NETWORK_ERROR' && cache != null) {
+      if (page == 1 && apiErr.code == 'NETWORK_ERROR' && cache != null) {
         final cached = await cache!.getCachedStockLevels(
           locationId: locationId,
           query: query,
           health: health,
         );
-        if (cached.isNotEmpty) return cached;
+        if (cached.isNotEmpty) {
+          return PaginatedList<StockLevel>(
+            items: cached,
+            page: 1,
+            limit: cached.length,
+            total: cached.length,
+          );
+        }
       }
       throw apiErr;
     }

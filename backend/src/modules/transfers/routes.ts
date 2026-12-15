@@ -2,9 +2,11 @@ import type { TransferStatus } from '@prisma/client';
 import { Router, type Request } from 'express';
 import { parsePagination } from '../../lib/paginate.js';
 import { sendData, sendList } from '../../lib/respond.js';
+import { assertOptionalString, assertUuid } from '../../lib/validators.js';
 import { authenticate } from '../../middleware/auth.js';
 import { executeIdempotent, idempotency } from '../../middleware/idempotency.js';
 import { requireAdmin, requirePermission } from '../../middleware/permission.js';
+import { uuidParamHandler } from '../../middleware/validate-params.js';
 import * as transfersService from './service.js';
 
 function actorFromReq(req: Request) {
@@ -18,11 +20,12 @@ function actorFromReq(req: Request) {
 
 export const router = Router();
 router.use(authenticate);
+router.param('id', uuidParamHandler('id'));
 
 router.get('/', async (req, res, next) => {
   try {
     const pagination = parsePagination(req.query as Record<string, unknown>);
-    const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+    const q = assertOptionalString(req.query.q, 'q', { maxLength: 100 });
     const status =
       typeof req.query.status === 'string'
         ? (req.query.status as TransferStatus)
@@ -32,7 +35,9 @@ router.get('/', async (req, res, next) => {
         ? req.query.direction
         : undefined;
     const locationId =
-      typeof req.query.locationId === 'string' ? req.query.locationId : undefined;
+      typeof req.query.locationId === 'string' && req.query.locationId.length > 0
+        ? assertUuid(req.query.locationId, 'locationId')
+        : undefined;
 
     const result = await transfersService.listTransfers(
       { ...pagination, q, status, direction, locationId },
