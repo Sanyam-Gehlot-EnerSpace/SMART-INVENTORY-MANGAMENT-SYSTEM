@@ -91,4 +91,68 @@ describe('SettingsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reason Codes' }));
     expect(screen.getByText('BROKEN_IN_HANDLING')).toBeInTheDocument();
   });
+
+  it('allows admins to set up and enable 2FA with backup codes', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/auth/2fa/setup')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              secret: 'JBSWY3DPEHPK3PXP',
+              otpauthUri: 'otpauth://totp/Stockwise:admin@smartinventory.local?secret=JBSWY3DPEHPK3PXP',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/auth/2fa/enable')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              enabled: true,
+              backupCodes: ['AAAA-1111', 'BBBB-2222'],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          data: {
+            transferApprovalQty: 20,
+            adjustmentApprovalQty: 5,
+            photoRequiredAboveQty: 3,
+            reasonCodes: [],
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    render(
+      <AppProviders skipInitialRefresh>
+        <AuthContext.Provider value={ADMIN_CONTEXT}>
+          <SettingsPage />
+        </AuthContext.Provider>
+      </AppProviders>,
+    );
+
+    const securityTab = await screen.findByRole('button', { name: 'Security (2FA)' });
+    fireEvent.click(securityTab);
+
+    fireEvent.click(screen.getByRole('button', { name: /Enable Two-Factor Authentication/i }));
+    expect(await screen.findByTestId('totp-secret-key')).toHaveTextContent(
+      'JBSW Y3DP EHPK 3PXP',
+    );
+
+    fireEvent.change(screen.getByLabelText(/Enter the 6-digit authenticator code/i), {
+      target: { value: '123456' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Verify & Enable 2FA/i }));
+
+    expect(await screen.findByText('Two-factor authentication is now enabled.')).toBeInTheDocument();
+    expect(screen.getByText('AAAA-1111')).toBeInTheDocument();
+    expect(screen.getByText('Enabled')).toBeInTheDocument();
+  });
 });

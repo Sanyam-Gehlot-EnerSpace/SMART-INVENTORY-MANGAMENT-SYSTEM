@@ -10,9 +10,12 @@ import {
   getMeApi,
   loginApi,
   logoutApi,
+  verifyTwoFactorLoginApi,
   type ChangePasswordInput,
   type LoginInput,
+  type LoginOutcome,
   type User,
+  type VerifyTwoFactorInput,
 } from './auth-api';
 import { AuthContext, type AuthStatus } from './auth-context';
 
@@ -89,12 +92,31 @@ export function AuthProvider({ children, skipInitialRefresh = false }: AuthProvi
     };
   }, [skipInitialRefresh]);
 
-  const login = useCallback(async (input: LoginInput): Promise<User> => {
-    const loggedInUser = await loginApi(input);
-    setUser(loggedInUser);
-    setForcedPasswordChange(loggedInUser.mustChangePassword);
-    setStatus('authenticated');
-    return loggedInUser;
+  const login = useCallback(async (input: LoginInput): Promise<LoginOutcome> => {
+    const outcome = await loginApi(input);
+    if (!outcome.requiresTwoFactor) {
+      setUser(outcome.user);
+      setForcedPasswordChange(outcome.user.mustChangePassword);
+      setStatus('authenticated');
+    }
+    return outcome;
+  }, []);
+
+  const verifyTwoFactor = useCallback(
+    async (input: VerifyTwoFactorInput): Promise<User> => {
+      const loggedInUser = await verifyTwoFactorLoginApi(input);
+      setUser(loggedInUser);
+      setForcedPasswordChange(loggedInUser.mustChangePassword);
+      setStatus('authenticated');
+      return loggedInUser;
+    },
+    [],
+  );
+
+  const refreshUser = useCallback(async (): Promise<void> => {
+    const me = await getMeApi();
+    setUser(me);
+    setForcedPasswordChange(me.mustChangePassword);
   }, []);
 
   const changePassword = useCallback(async (input: ChangePasswordInput): Promise<void> => {
@@ -124,6 +146,8 @@ export function AuthProvider({ children, skipInitialRefresh = false }: AuthProvi
         status,
         mustChangePassword,
         login,
+        verifyTwoFactor,
+        refreshUser,
         changePassword,
         logout,
       }}

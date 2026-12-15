@@ -22,8 +22,9 @@ import {
   useUpdateSettings,
   type ReasonCode,
 } from './settings-api';
+import { TwoFactorSecurityCard } from './TwoFactorSecurityCard';
 
-type SettingsSection = 'thresholds' | 'reasons' | 'appearance';
+type SettingsSection = 'thresholds' | 'reasons' | 'security' | 'appearance';
 
 const APPLIES_TO_OPTIONS = ['ADJUSTMENT', 'DAMAGE', 'EXPIRED', 'WRITE_OFF', 'STOCK_OUT'];
 
@@ -142,6 +143,7 @@ export function SettingsPage() {
             [
               ['thresholds', 'Approval Thresholds'],
               ['reasons', 'Reason Codes'],
+              ...(isAdmin ? ([['security', 'Security (2FA)']] as const) : []),
               ['appearance', 'Appearance'],
             ] as const
           ).map(([id, label]) => (
@@ -181,7 +183,9 @@ export function SettingsPage() {
             </div>
           )}
 
-          {section === 'appearance' ? (
+          {section === 'security' ? (
+            <TwoFactorSecurityCard />
+          ) : section === 'appearance' ? (
             <Card>
               <CardHeader>
                 <CardTitle>Appearance</CardTitle>

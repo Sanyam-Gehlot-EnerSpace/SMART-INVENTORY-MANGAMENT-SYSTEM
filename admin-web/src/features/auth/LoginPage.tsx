@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Package2 } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Package2, ShieldCheck } from 'lucide-react';
 import { z } from 'zod';
 import { isApiError } from '../../api/errors';
 import {
@@ -24,11 +24,14 @@ const loginSchema = z.object({
 type LoginFormValues = z.infer<typeof loginSchema>;
 
 export function LoginPage() {
-  const { login } = useAuth();
+  const { login, verifyTwoFactor } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState('');
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
 
   const {
     register,
@@ -59,8 +62,13 @@ export function LoginPage() {
     }
 
     try {
-      const user = await login(parsed.data);
-      if (user.mustChangePassword) {
+      const outcome = await login(parsed.data);
+      if (outcome.requiresTwoFactor) {
+        setChallengeToken(outcome.challengeToken);
+        setOtpCode('');
+        return;
+      }
+      if (outcome.user.mustChangePassword) {
         navigate('/change-password', { replace: true });
       } else {
         navigate(fromPath, { replace: true });
@@ -74,23 +82,122 @@ export function LoginPage() {
     }
   };
 
+  const onVerifyTwoFactor = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!challengeToken || !verifyTwoFactor) return;
+    const trimmedCode = otpCode.trim();
+    if (trimmedCode.length < 6) {
+      setServerError('Enter a 6-digit authenticator code or backup code.');
+      return;
+    }
+    setServerError(null);
+    setVerifyingOtp(true);
+    try {
+      const user = await verifyTwoFactor({
+        challengeToken,
+        code: trimmedCode,
+      });
+      if (user.mustChangePassword) {
+        navigate('/change-password', { replace: true });
+      } else {
+        navigate(fromPath, { replace: true });
+      }
+    } catch (error) {
+      if (isApiError(error)) {
+        setServerError(error.message);
+      } else {
+        setServerError('Unable to verify code. Please try again.');
+      }
+    } finally {
+      setVerifyingOtp(false);
+    }
+  };
+
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10">
       <Card className="w-full max-w-md shadow-[var(--shadow-shell)]">
         <CardHeader className="space-y-3 text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--ink-900)] text-[var(--text-on-ink)] shadow-[var(--shadow-card)]">
-            <Package2 className="h-5 w-5" aria-hidden="true" />
+            {challengeToken ? (
+              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+            ) : (
+              <Package2 className="h-5 w-5" aria-hidden="true" />
+            )}
           </div>
           <div className="space-y-1">
             <CardTitle className="text-[28px] leading-[34px] font-medium">
-              Stockwise Admin
+              {challengeToken ? 'Two-Factor Verification' : 'Stockwise Admin'}
             </CardTitle>
-            <CardDescription>Sign in with your email or phone number</CardDescription>
+            <CardDescription>
+              {challengeToken
+                ? 'Enter the 6-digit code from your authenticator app or a backup code'
+                : 'Sign in with your email or phone number'}
+            </CardDescription>
           </div>
         </CardHeader>
 
         <CardContent>
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+          {challengeToken ? (
+            <form
+              key="otp-form"
+              onSubmit={(e) => void onVerifyTwoFactor(e)}
+              className="space-y-4"
+              noValidate
+            >
+              {serverError && (
+                <div
+                  role="alert"
+                  className="rounded-[var(--radius-inner)] bg-[var(--critical-bg)] px-4 py-3 text-[13px] text-[var(--critical)]"
+                >
+                  {serverError}
+                </div>
+              )}
+
+              <FormField label="Verification code" required>
+                {({ id, describedBy, hasError }) => (
+                  <Input
+                    key="otp-code"
+                    id={id}
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    placeholder="123456 or XXXX-XXXX"
+                    aria-describedby={describedBy}
+                    hasError={hasError}
+                    className="font-mono tracking-wider"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value)}
+                  />
+                )}
+              </FormField>
+
+              <Button
+                type="submit"
+                size="lg"
+                showArrow
+                className="w-full"
+                loading={verifyingOtp}
+              >
+                Verify &amp; Sign in
+              </Button>
+
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-full"
+                onClick={() => {
+                  setChallengeToken(null);
+                  setOtpCode('');
+                  setServerError(null);
+                }}
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                Back to sign in
+              </Button>
+            </form>
+          ) : (
+            <form key="password-form" onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
             {serverError && (
               <div
                 role="alert"
@@ -155,6 +262,7 @@ export function LoginPage() {
               Sign in
             </Button>
           </form>
+          )}
         </CardContent>
       </Card>
     </div>
