@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
-import { KeyRound, LogOut, Menu, Moon, Package2, Sun, X } from 'lucide-react';
+import { KeyRound, LogOut, Menu, Moon, Package2, Search, Sun, X } from 'lucide-react';
 import { Badge, Button, cn } from '../components/ui';
 import { useAuth } from '../features/auth';
+import { GlobalSearchDialog } from '../features/inventory';
 import { PHASE_1_NAV_PILLS } from './nav';
 import { useTheme } from './theme';
 
@@ -10,6 +11,18 @@ export function AppShell() {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   return (
     <div className="min-h-screen px-2 py-2 pb-20 sm:px-4 sm:py-4 md:pb-4 lg:px-6 lg:py-6">
@@ -83,6 +96,20 @@ export function AppShell() {
 
           {/* Global Utilities */}
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Search items and SKUs"
+              title="Search items and SKUs (Ctrl+K)"
+              className="inline-flex h-10 items-center gap-2 rounded-[var(--radius-pill)] border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs text-[var(--text-secondary)] shadow-[var(--shadow-card)] transition-colors hover:bg-[var(--bg-card-raised)] hover:text-[var(--text-primary)]"
+            >
+              <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Search</span>
+              <kbd className="hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)] md:inline">
+                ⌘K
+              </kbd>
+            </button>
+
             {user && (
               <div className="hidden items-center gap-2 rounded-[var(--radius-pill)] border border-[var(--border-subtle)] bg-[var(--bg-card)] py-1.5 pl-3.5 pr-2 shadow-[var(--shadow-card)] sm:flex">
                 <span className="text-xs font-medium text-[var(--text-primary)]">
@@ -190,6 +217,11 @@ export function AppShell() {
           </NavLink>
         ))}
       </nav>
+
+      <GlobalSearchDialog
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+      />
     </div>
   );
 }

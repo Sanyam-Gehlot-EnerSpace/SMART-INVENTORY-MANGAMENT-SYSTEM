@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '../../app/providers';
 import { AuthContext, type AuthContextValue } from '../auth/auth-context';
@@ -125,9 +126,11 @@ describe('InventoryPage', () => {
     });
 
     render(
-      <AppProviders skipInitialRefresh>
-        <InventoryPage />
-      </AppProviders>,
+      <MemoryRouter>
+        <AppProviders skipInitialRefresh>
+          <InventoryPage />
+        </AppProviders>
+      </MemoryRouter>,
     );
 
     const itemCell = await screen.findByText('Cordless Drill 18V');
@@ -230,11 +233,13 @@ describe('InventoryPage', () => {
     });
 
     render(
-      <AppProviders skipInitialRefresh>
-        <AuthContext.Provider value={ADMIN_CONTEXT}>
-          <InventoryPage />
-        </AuthContext.Provider>
-      </AppProviders>,
+      <MemoryRouter>
+        <AppProviders skipInitialRefresh>
+          <AuthContext.Provider value={ADMIN_CONTEXT}>
+            <InventoryPage />
+          </AuthContext.Provider>
+        </AppProviders>
+      </MemoryRouter>,
     );
 
     const importBtn = await screen.findByRole('button', { name: /Import CSV/i });
@@ -312,11 +317,13 @@ describe('InventoryPage', () => {
     });
 
     render(
-      <AppProviders skipInitialRefresh>
-        <AuthContext.Provider value={ADMIN_CONTEXT}>
-          <InventoryPage />
-        </AuthContext.Provider>
-      </AppProviders>,
+      <MemoryRouter>
+        <AppProviders skipInitialRefresh>
+          <AuthContext.Provider value={ADMIN_CONTEXT}>
+            <InventoryPage />
+          </AuthContext.Provider>
+        </AppProviders>
+      </MemoryRouter>,
     );
 
     const checkbox = await screen.findByLabelText(/Select Plain Gloves for label printing/i);

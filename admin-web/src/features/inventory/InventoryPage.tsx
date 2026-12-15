@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Boxes, Plus, Printer, Upload } from 'lucide-react';
 import { isApiError } from '../../api/errors';
 import {
@@ -42,12 +43,16 @@ const HEALTH_VARIANT: Record<StockHealth, BadgeVariant> = {
 };
 
 export function InventoryPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlQuery = searchParams.get('q') ?? '';
+  const urlItemId = searchParams.get('itemId') ?? '';
+
   const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
   const canEdit = isAdmin || user?.permissions.editItems;
   const canPrintLabels = isAdmin || Boolean(user?.permissions.printLabels);
 
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(urlQuery);
   const [categoryId, setCategoryId] = useState('');
   const [locationId, setLocationId] = useState('');
   const [health, setHealth] = useState<StockHealth | ''>('');
@@ -60,6 +65,13 @@ export function InventoryPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
+
+  useEffect(() => {
+    if (urlQuery) {
+      setSearch(urlQuery);
+      setPage(1);
+    }
+  }, [urlQuery]);
 
   const toggleLabelSelect = (id: string) => {
     setSelectedLabelIds((prev) => {
@@ -104,6 +116,18 @@ export function InventoryPage() {
   }
 
   const rawItems = itemsQuery.data?.data ?? [];
+
+  useEffect(() => {
+    const rows = itemsQuery.data?.data;
+    if (!urlItemId || !rows || rows.length === 0) return;
+    const match = rows.find((entry) => entry.id === urlItemId);
+    if (!match) return;
+    setSelectedItem(match);
+    const next = new URLSearchParams(searchParams);
+    next.delete('itemId');
+    setSearchParams(next, { replace: true });
+  }, [urlItemId, itemsQuery.data, searchParams, setSearchParams]);
+
   const items =
     locationId || health
       ? rawItems.filter((item) => (stockByItem.get(item.id)?.length ?? 0) > 0)

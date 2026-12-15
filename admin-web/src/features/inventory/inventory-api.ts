@@ -92,6 +92,23 @@ export function useItems(filters: {
   });
 }
 
+export function useSearchItems(query: string, enabled = true) {
+  const trimmed = query.trim();
+  return useQuery({
+    queryKey: ['items', 'search', trimmed],
+    enabled: enabled && trimmed.length > 0,
+    queryFn: () =>
+      apiRequest<ListItemsResponse>(
+        `/items${buildQuery({
+          page: 1,
+          limit: 8,
+          q: trimmed,
+          archived: false,
+        })}`,
+      ),
+  });
+}
+
 export function useStock(filters: {
   q?: string;
   locationId?: string;
