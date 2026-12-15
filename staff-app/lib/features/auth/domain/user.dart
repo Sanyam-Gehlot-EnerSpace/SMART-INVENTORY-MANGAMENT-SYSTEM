@@ -84,6 +84,7 @@ class User {
     required this.role,
     required this.status,
     required this.mustChangePassword,
+    this.twoFactorEnabled = false,
     required this.permissions,
     required this.locationIds,
   });
@@ -95,6 +96,7 @@ class User {
   final Role role;
   final UserStatus status;
   final bool mustChangePassword;
+  final bool twoFactorEnabled;
   final Permissions permissions;
   final List<String> locationIds;
 
@@ -107,6 +109,7 @@ class User {
       role: Role.fromString(json['role'] as String),
       status: UserStatus.fromString(json['status'] as String),
       mustChangePassword: json['mustChangePassword'] as bool? ?? false,
+      twoFactorEnabled: json['twoFactorEnabled'] as bool? ?? false,
       permissions: Permissions.fromJson(
         json['permissions'] as Map<String, dynamic>,
       ),
@@ -116,7 +119,7 @@ class User {
     );
   }
 
-  User copyWith({bool? mustChangePassword}) {
+  User copyWith({bool? mustChangePassword, bool? twoFactorEnabled}) {
     return User(
       id: id,
       name: name,
@@ -125,6 +128,7 @@ class User {
       role: role,
       status: status,
       mustChangePassword: mustChangePassword ?? this.mustChangePassword,
+      twoFactorEnabled: twoFactorEnabled ?? this.twoFactorEnabled,
       permissions: permissions,
       locationIds: locationIds,
     );

@@ -170,4 +170,40 @@ void main() {
     await controller.checkSession();
     verify(() => mockStorage.clearAll()).called(1);
   });
+
+  test('login with 2FA challenge holds token and completes on verifyTwoFactor',
+      () async {
+    when(
+      () => mockRepo.login(
+        identifier: 'admin@smartinventory.local',
+        password: 'pass',
+      ),
+    ).thenThrow(const TwoFactorRequiredException('chal_mobile_1'));
+    when(
+      () => mockRepo.verifyTwoFactor(
+        challengeToken: 'chal_mobile_1',
+        code: '123456',
+      ),
+    ).thenAnswer((_) async => _testUser.copyWith(twoFactorEnabled: true));
+    when(() => mockRepo.getLocations())
+        .thenAnswer((_) async => [_testLocation]);
+
+    final controller = container.read(authControllerProvider.notifier);
+    final ok = await controller.login(
+      identifier: 'admin@smartinventory.local',
+      password: 'pass',
+    );
+    expect(ok, isFalse);
+    expect(
+      container.read(authControllerProvider).twoFactorChallengeToken,
+      'chal_mobile_1',
+    );
+
+    final verified = await controller.verifyTwoFactor(code: '123456');
+    expect(verified, isTrue);
+    final state = container.read(authControllerProvider);
+    expect(state.status, AuthStatus.needsLocation);
+    expect(state.twoFactorChallengeToken, isNull);
+    expect(state.user?.twoFactorEnabled, isTrue);
+  });
 }

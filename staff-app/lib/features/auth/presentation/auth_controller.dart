@@ -93,11 +93,57 @@ class AuthController extends Notifier<AuthState> {
     required String identifier,
     required String password,
   }) async {
-    state = state.copyWith(isLoading: true, clearError: true);
+    state = state.copyWith(
+      isLoading: true,
+      clearError: true,
+      clearTwoFactorChallenge: true,
+    );
     try {
       final user = await _repo.login(
         identifier: identifier,
         password: password,
+      );
+
+      if (user.mustChangePassword) {
+        state = AuthState(
+          status: AuthStatus.mustChangePassword,
+          user: user,
+        );
+        return true;
+      }
+
+      final locations = await _repo.getLocations();
+      state = AuthState(
+        status: AuthStatus.needsLocation,
+        user: user,
+        locations: locations,
+      );
+      return true;
+    } on TwoFactorRequiredException catch (e) {
+      state = state.copyWith(
+        status: AuthStatus.unauthenticated,
+        isLoading: false,
+        twoFactorChallengeToken: e.challengeToken,
+      );
+      return false;
+    } on ApiException catch (e) {
+      state = state.copyWith(
+        status: AuthStatus.unauthenticated,
+        isLoading: false,
+        errorMessage: e.friendlyMessage,
+      );
+      return false;
+    }
+  }
+
+  Future<bool> verifyTwoFactor({required String code}) async {
+    final challengeToken = state.twoFactorChallengeToken;
+    if (challengeToken == null || challengeToken.isEmpty) return false;
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final user = await _repo.verifyTwoFactor(
+        challengeToken: challengeToken,
+        code: code,
       );
 
       if (user.mustChangePassword) {
@@ -123,6 +169,13 @@ class AuthController extends Notifier<AuthState> {
       );
       return false;
     }
+  }
+
+  void cancelTwoFactorChallenge() {
+    state = state.copyWith(
+      clearTwoFactorChallenge: true,
+      clearError: true,
+    );
   }
 
   Future<bool> changePassword({

@@ -5,8 +5,17 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/storage/token_storage.dart';
 import '../domain/user.dart';
 
+class TwoFactorRequiredException implements Exception {
+  const TwoFactorRequiredException(this.challengeToken);
+  final String challengeToken;
+}
+
 abstract class AuthRepository {
   Future<User> login({required String identifier, required String password});
+  Future<User> verifyTwoFactor({
+    required String challengeToken,
+    required String code,
+  });
   Future<void> changePassword({
     required String currentPassword,
     required String newPassword,
@@ -36,6 +45,38 @@ class RemoteAuthRepository implements AuthRepository {
         data: {
           'identifier': identifier.trim(),
           'password': password,
+        },
+      );
+      final data = response.data?['data'] as Map<String, dynamic>;
+      if (data['requiresTwoFactor'] == true) {
+        final challenge = data['challengeToken'] as String?;
+        if (challenge != null && challenge.isNotEmpty) {
+          throw TwoFactorRequiredException(challenge);
+        }
+      }
+      final accessToken = data['accessToken'] as String;
+      final refreshToken = data['refreshToken'] as String?;
+      await tokenStorage.saveTokens(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+      );
+      return User.fromJson(data['user'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  @override
+  Future<User> verifyTwoFactor({
+    required String challengeToken,
+    required String code,
+  }) async {
+    try {
+      final response = await dio.post<Map<String, dynamic>>(
+        '/auth/login/2fa',
+        data: {
+          'challengeToken': challengeToken,
+          'code': code.trim(),
         },
       );
       final data = response.data?['data'] as Map<String, dynamic>;

@@ -17,6 +17,7 @@ class AuthState {
     this.selectedLocation,
     this.isLoading = false,
     this.errorMessage,
+    this.twoFactorChallengeToken,
   });
 
   final AuthStatus status;
@@ -25,6 +26,7 @@ class AuthState {
   final Location? selectedLocation;
   final bool isLoading;
   final String? errorMessage;
+  final String? twoFactorChallengeToken;
 
   AuthState copyWith({
     AuthStatus? status,
@@ -35,6 +37,8 @@ class AuthState {
     bool? isLoading,
     String? errorMessage,
     bool clearError = false,
+    String? twoFactorChallengeToken,
+    bool clearTwoFactorChallenge = false,
   }) {
     return AuthState(
       status: status ?? this.status,
@@ -45,6 +49,9 @@ class AuthState {
           : (selectedLocation ?? this.selectedLocation),
       isLoading: isLoading ?? this.isLoading,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      twoFactorChallengeToken: clearTwoFactorChallenge
+          ? null
+          : (twoFactorChallengeToken ?? this.twoFactorChallengeToken),
     );
   }
 }

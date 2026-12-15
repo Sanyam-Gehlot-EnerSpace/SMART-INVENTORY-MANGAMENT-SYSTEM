@@ -11,6 +11,7 @@ import 'package:staff_app/features/auth/domain/user.dart';
 import 'package:staff_app/features/auth/presentation/auth_controller.dart';
 import 'package:staff_app/features/auth/presentation/change_password_screen.dart';
 import 'package:staff_app/features/auth/presentation/location_select_screen.dart';
+import 'package:staff_app/features/auth/presentation/login_screen.dart';
 
 class _MockAuthRepository extends Mock implements AuthRepository {}
 
@@ -41,9 +42,17 @@ class _FakeAuthController extends AuthController {
   final AuthState _initial;
   bool logoutCalled = false;
   bool refreshCalled = false;
+  String? verifiedOtpCode;
 
   @override
   AuthState build() => _initial;
+
+  @override
+  Future<bool> verifyTwoFactor({required String code}) async {
+    verifiedOtpCode = code;
+    state = state.copyWith(clearTwoFactorChallenge: true);
+    return true;
+  }
 
   @override
   Future<void> logout() async {
@@ -185,5 +194,37 @@ void main() {
     await tester.tap(find.text('Main Warehouse'));
     await tester.pumpAndSettle();
     expect(find.text('Switch'), findsOneWidget);
+  });
+
+  testWidgets('LoginScreen displays OTP verification step during 2FA challenge',
+      (tester) async {
+    final fakeAuth = _FakeAuthController(
+      const AuthState(
+        status: AuthStatus.unauthenticated,
+        twoFactorChallengeToken: 'chal_widget_1',
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_MockAuthRepository()),
+          tokenStorageProvider.overrideWithValue(_MockTokenStorage()),
+          authControllerProvider.overrideWith(() => fakeAuth),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const LoginScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Two-Factor Verification'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), '654321');
+    await tester.tap(find.text('Verify & Sign In'));
+    await tester.pumpAndSettle();
+
+    expect(fakeAuth.verifiedOtpCode, '654321');
   });
 }
