@@ -152,6 +152,7 @@ class AppTheme {
       chipTheme: ChipThemeData(
         backgroundColor: tokens.muted,
         selectedColor: tokens.primaryPillBg,
+        checkmarkColor: tokens.primaryPillFg,
         labelStyle: AppText.label.copyWith(color: tokens.textPrimary),
         secondaryLabelStyle: AppText.label.copyWith(color: tokens.primaryPillFg),
         shape: RoundedRectangleBorder(
