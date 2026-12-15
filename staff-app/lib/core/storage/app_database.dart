@@ -38,7 +38,20 @@ class FormDrafts extends Table {
   Set<Column<Object>> get primaryKey => {draftKey};
 }
 
-@DriftDatabase(tables: [CachedStockItems, FormDrafts])
+class RecentScans extends Table {
+  TextColumn get itemId => text()();
+  TextColumn get scannedCode => text()();
+  TextColumn get sku => text()();
+  TextColumn get itemName => text()();
+  TextColumn get barcode => text().nullable()();
+  TextColumn get unitSymbol => text().nullable()();
+  DateTimeColumn get scannedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {itemId};
+}
+
+@DriftDatabase(tables: [CachedStockItems, FormDrafts, RecentScans])
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
       : super(executor ?? driftDatabase(name: 'staff_app_db')) {
@@ -48,7 +61,17 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onCreate: (Migrator m) => m.createAll(),
+        onUpgrade: (Migrator m, int from, int to) async {
+          if (from < 2) {
+            await m.createTable(recentScans);
+          }
+        },
+      );
 }
 
 final appDatabaseProvider = Provider<AppDatabase>((ref) {

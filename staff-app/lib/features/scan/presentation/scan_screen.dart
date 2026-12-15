@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,10 +12,14 @@ import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../shared/widgets/widgets.dart';
+import '../../items/domain/stock_level.dart';
 import '../../items/presentation/inventory_controller.dart';
 import '../../items/presentation/item_sheet.dart';
 import '../data/camera_permission_service.dart';
+import '../data/recent_scans_repository.dart';
 import '../domain/scan_deduplicator.dart';
+
+enum ScanMode { single, continuous }
 
 final cameraPermissionServiceProvider =
     Provider<CameraPermissionService>((ref) {
@@ -34,22 +40,39 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
 
   CameraPermissionState _permissionState = CameraPermissionState.unknown;
   ScanFrameState _frameState = ScanFrameState.idle;
+  ScanMode _mode = ScanMode.single;
   bool _isLookingUp = false;
   bool _torchOn = false;
   String? _notFoundCode;
   String? _errorMessage;
+  List<RecentScanEntry> _recentScans = const [];
+  ItemLookupResult? _lastContinuousLookup;
+  int _continuousCount = 0;
+  Timer? _frameResetTimer;
 
   @override
   void initState() {
     super.initState();
     _checkCameraPermission();
+    _loadRecentScans();
   }
 
   @override
   void dispose() {
+    _frameResetTimer?.cancel();
     _manualController.dispose();
     _scannerController?.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadRecentScans() async {
+    try {
+      final scans = await ref.read(recentScansRepositoryProvider).listRecent();
+      if (!mounted) return;
+      setState(() => _recentScans = scans);
+    } catch (_) {
+      // Ignore storage initialization failures in headless widget tests.
+    }
   }
 
   Future<void> _checkCameraPermission() async {
@@ -76,6 +99,22 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     });
   }
 
+  Future<void> _recordAndReloadScan(
+    ItemLookupResult lookup, {
+    required String scannedCode,
+  }) async {
+    try {
+      final repo = ref.read(recentScansRepositoryProvider);
+      await repo.recordScan(lookup, scannedCode: scannedCode);
+      final scans = await repo.listRecent();
+      if (mounted) {
+        setState(() => _recentScans = scans);
+      }
+    } catch (_) {
+      // Non-fatal if local history table is unavailable.
+    }
+  }
+
   Future<void> _onBarcodeDetect(BarcodeCapture capture) async {
     final code = capture.barcodes
         .map((b) => b.rawValue)
@@ -86,10 +125,14 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     await _lookupCode(code);
   }
 
-  Future<void> _lookupCode(String rawCode) async {
+  Future<void> _lookupCode(
+    String rawCode, {
+    bool openSheetOnSuccess = false,
+  }) async {
     final code = rawCode.trim();
     if (code.isEmpty || _isLookingUp) return;
 
+    _frameResetTimer?.cancel();
     setState(() {
       _isLookingUp = true;
       _notFoundCode = null;
@@ -102,6 +145,24 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
           await ref.read(itemsRepositoryProvider).lookupByCode(code);
       if (!mounted) return;
       HapticFeedback.mediumImpact();
+      await _recordAndReloadScan(result, scannedCode: code);
+      if (!mounted) return;
+      if (_mode == ScanMode.continuous && !openSheetOnSuccess) {
+        _manualController.clear();
+        setState(() {
+          _isLookingUp = false;
+          _frameState = ScanFrameState.success;
+          _lastContinuousLookup = result;
+          _continuousCount += 1;
+        });
+        _frameResetTimer = Timer(const Duration(milliseconds: 900), () {
+          if (mounted) {
+            setState(() => _frameState = ScanFrameState.idle);
+          }
+        });
+        return;
+      }
+
       setState(() {
         _isLookingUp = false;
         _frameState = ScanFrameState.success;
@@ -231,13 +292,54 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
             Flexible(
               child: ConstrainedBox(
                 constraints:
-                    BoxConstraints(maxHeight: keyboardOpen ? 360 : 240),
+                    BoxConstraints(maxHeight: keyboardOpen ? 380 : 290),
                 child: SingleChildScrollView(
                 child: GlassCard(
                   padding: const EdgeInsets.all(AppSpace.lg),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _ScanModeToggle(
+                              mode: _mode,
+                              onChanged: (next) {
+                                setState(() {
+                                  _mode = next;
+                                  if (next == ScanMode.single) {
+                                    _lastContinuousLookup = null;
+                                    _continuousCount = 0;
+                                  }
+                                });
+                              },
+                            ),
+                          ),
+                          if (_mode == ScanMode.continuous &&
+                              _continuousCount > 0) ...[
+                            const SizedBox(width: AppSpace.sm),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpace.md,
+                                vertical: AppSpace.xs,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.healthyBg,
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.pill),
+                              ),
+                              child: Text(
+                                '$_continuousCount scanned',
+                                style: AppText.label.copyWith(
+                                  color: AppColors.healthy,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: AppSpace.md),
                       Row(
                         children: [
                           Expanded(
@@ -274,6 +376,49 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                           ),
                         ],
                       ),
+                      if (_mode == ScanMode.continuous &&
+                          _lastContinuousLookup != null) ...[
+                        const SizedBox(height: AppSpace.md),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpace.md,
+                            vertical: AppSpace.sm,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.healthyBg,
+                            borderRadius:
+                                BorderRadius.circular(AppRadius.inner),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.check_circle_outline_rounded,
+                                size: 18,
+                                color: AppColors.healthy,
+                              ),
+                              const SizedBox(width: AppSpace.sm),
+                              Expanded(
+                                child: Text(
+                                  'Scanned ${_lastContinuousLookup!.item.name}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppText.bodySm.copyWith(
+                                    color: tokens.textPrimary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () => showItemDetailSheet(
+                                  context,
+                                  lookup: _lastContinuousLookup!,
+                                ),
+                                child: const Text('Open'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       if (_notFoundCode != null) ...[
                         const SizedBox(height: AppSpace.md),
                         Container(
@@ -314,6 +459,89 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                           style:
                               AppText.bodySm.copyWith(color: AppColors.critical),
                         ),
+                      ],
+                      if (_recentScans.isNotEmpty) ...[
+                        const SizedBox(height: AppSpace.md),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Recently scanned',
+                              style: AppText.label.copyWith(
+                                color: tokens.textSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: () async {
+                                try {
+                                  await ref
+                                      .read(recentScansRepositoryProvider)
+                                      .clearAll();
+                                } catch (_) {}
+                                if (mounted) {
+                                  setState(() => _recentScans = const []);
+                                }
+                              },
+                              child: const Text('Clear'),
+                            ),
+                          ],
+                        ),
+                        ..._recentScans.take(5).map(
+                              (entry) => InkWell(
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.inner),
+                                onTap: _isLookingUp
+                                    ? null
+                                    : () => _lookupCode(
+                                          entry.sku,
+                                          openSheetOnSuccess: true,
+                                        ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: AppSpace.xs,
+                                    horizontal: AppSpace.xs,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              entry.itemName,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppText.bodySm.copyWith(
+                                                color: tokens.textPrimary,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                            Text(
+                                              entry.sku,
+                                              style: AppText.mono.copyWith(
+                                                fontSize: 11,
+                                                color: tokens.textSecondary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 18,
+                                        color: tokens.textTertiary,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
                       ],
                     ],
                   ),
@@ -382,6 +610,84 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                     : _requestCameraPermission,
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ScanModeToggle extends StatelessWidget {
+  const _ScanModeToggle({
+    required this.mode,
+    required this.onChanged,
+  });
+
+  final ScanMode mode;
+  final ValueChanged<ScanMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: tokens.muted,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _ModeChip(
+            key: const Key('scan-mode-single'),
+            label: 'Single',
+            selected: mode == ScanMode.single,
+            onTap: () => onChanged(ScanMode.single),
+          ),
+          _ModeChip(
+            key: const Key('scan-mode-continuous'),
+            label: 'Continuous',
+            selected: mode == ScanMode.continuous,
+            onTap: () => onChanged(ScanMode.continuous),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModeChip extends StatelessWidget {
+  const _ModeChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.md,
+          vertical: AppSpace.xs,
+        ),
+        decoration: BoxDecoration(
+          color: selected ? tokens.cardRaised : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+        ),
+        child: Text(
+          label,
+          style: AppText.label.copyWith(
+            color: selected ? tokens.textPrimary : tokens.textSecondary,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
           ),
         ),
       ),

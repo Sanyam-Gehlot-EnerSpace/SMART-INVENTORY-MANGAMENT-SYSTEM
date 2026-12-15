@@ -1,3 +1,4 @@
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +6,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:staff_app/core/models/location.dart';
 import 'package:staff_app/core/models/master_data.dart';
 import 'package:staff_app/core/network/api_exception.dart';
+import 'package:staff_app/core/storage/app_database.dart';
 import 'package:staff_app/core/storage/token_storage.dart';
 import 'package:staff_app/core/theme/app_theme.dart';
 import 'package:staff_app/features/alerts/domain/app_notification.dart';
@@ -21,6 +23,7 @@ import 'package:staff_app/features/items/domain/movement.dart';
 import 'package:staff_app/features/items/domain/stock_level.dart';
 import 'package:staff_app/features/items/presentation/inventory_controller.dart';
 import 'package:staff_app/features/items/presentation/inventory_screen.dart';
+import 'package:staff_app/features/items/presentation/item_sheet.dart';
 import 'package:staff_app/features/requests/domain/inventory_request.dart';
 import 'package:staff_app/features/scan/data/camera_permission_service.dart';
 import 'package:staff_app/features/scan/presentation/scan_screen.dart';
@@ -259,6 +262,8 @@ void main() {
       (tester) async {
     final mockItems = _MockItemsRepository();
     final mockPerms = _MockPermissionService();
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
     when(() => mockPerms.checkStatus())
         .thenAnswer((_) async => CameraPermissionState.prompt);
     when(() => mockPerms.requestPermission())
@@ -276,6 +281,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          appDatabaseProvider.overrideWithValue(db),
           itemsRepositoryProvider.overrideWithValue(mockItems),
           cameraPermissionServiceProvider.overrideWithValue(mockPerms),
         ],
@@ -305,13 +311,23 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.text('Cordless Drill 18V'), findsOneWidget);
+    expect(find.byType(ItemSheet), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(ItemSheet),
+        matching: find.text('Cordless Drill 18V'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Recently scanned'), findsOneWidget);
   });
 
   testWidgets('ScanScreen permanentlyDenied shows Open Settings CTA',
       (tester) async {
     final mockItems = _MockItemsRepository();
     final mockPerms = _MockPermissionService();
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
     when(() => mockPerms.checkStatus())
         .thenAnswer((_) async => CameraPermissionState.permanentlyDenied);
     when(() => mockPerms.openSettings()).thenAnswer((_) async => true);
@@ -319,6 +335,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          appDatabaseProvider.overrideWithValue(db),
           itemsRepositoryProvider.overrideWithValue(mockItems),
           cameraPermissionServiceProvider.overrideWithValue(mockPerms),
         ],
@@ -403,5 +420,53 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Receive TRF-2026-0001'), findsNothing);
     expect(find.text('Resubmit DAMAGE request'), findsOneWidget);
+  });
+
+  testWidgets(
+      'ScanScreen supports continuous scan mode and persists recent scans',
+      (tester) async {
+    final mockItems = _MockItemsRepository();
+    final mockPerms = _MockPermissionService();
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    when(() => mockPerms.checkStatus())
+        .thenAnswer((_) async => CameraPermissionState.prompt);
+    when(() => mockItems.lookupByCode('SKU-001'))
+        .thenAnswer((_) async => _testLookup);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          itemsRepositoryProvider.overrideWithValue(mockItems),
+          cameraPermissionServiceProvider.overrideWithValue(mockPerms),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const AppBackdrop(child: ScanScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('scan-mode-continuous')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'SKU-001');
+    await tester.tap(find.text('Lookup'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('1 scanned'), findsOneWidget);
+    expect(find.text('Scanned Cordless Drill 18V'), findsOneWidget);
+    expect(find.text('Recently scanned'), findsOneWidget);
+    expect(find.text('SKU-001'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Clear'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear'));
+    await tester.pumpAndSettle();
+    expect(find.text('Recently scanned'), findsNothing);
   });
 }
