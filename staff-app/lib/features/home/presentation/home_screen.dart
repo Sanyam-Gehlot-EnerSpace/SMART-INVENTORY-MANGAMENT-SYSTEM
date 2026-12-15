@@ -95,8 +95,8 @@ class HomeScreen extends ConsumerWidget {
                 _QuickActionTile(
                   icon: Icons.north_east_rounded,
                   label: 'Issue',
-                  tint: AppColors.brand100,
-                  iconColor: AppColors.brand500,
+                  tint: tokens.brandTint,
+                  iconColor: tokens.brand,
                   onTap: () => context.push('/stock-out'),
                 ),
                 _QuickActionTile(

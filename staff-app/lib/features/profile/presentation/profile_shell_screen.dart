@@ -2,18 +2,45 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/app_theme_palette.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../auth/presentation/auth_controller.dart';
 import 'settings_controller.dart';
 
-class ProfileShellScreen extends ConsumerWidget {
+class ProfileShellScreen extends ConsumerStatefulWidget {
   const ProfileShellScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProfileShellScreen> createState() => _ProfileShellScreenState();
+}
+
+class _ProfileShellScreenState extends ConsumerState<ProfileShellScreen> {
+  bool _savingPalette = false;
+  String? _themeError;
+
+  Future<void> _selectPalette(UserTheme palette) async {
+    if (_savingPalette) return;
+    AppTheme.hapticTap();
+    setState(() {
+      _savingPalette = true;
+      _themeError = null;
+    });
+    final error = await ref
+        .read(settingsControllerProvider.notifier)
+        .selectThemePalette(palette);
+    if (!mounted) return;
+    setState(() {
+      _savingPalette = false;
+      _themeError = error;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
     final prefs = ref.watch(settingsControllerProvider);
     final user = authState.user;
@@ -135,7 +162,7 @@ class ProfileShellScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: AppSpace.md),
                   Text(
-                    'Theme',
+                    'Mode',
                     style: AppText.label.copyWith(color: tokens.textSecondary),
                   ),
                   const SizedBox(height: AppSpace.sm),
@@ -176,6 +203,111 @@ class ProfileShellScreen extends ConsumerWidget {
                     onChanged: (val) => ref
                         .read(settingsControllerProvider.notifier)
                         .setHapticsEnabled(val),
+                  ),
+                  const SizedBox(height: AppSpace.md),
+                  Text(
+                    'Color Theme',
+                    style: AppText.label.copyWith(color: tokens.textSecondary),
+                  ),
+                  const SizedBox(height: AppSpace.sm),
+                  if (_themeError != null) ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: AppSpace.sm),
+                      padding: const EdgeInsets.all(AppSpace.sm),
+                      decoration: BoxDecoration(
+                        color: AppColors.criticalBg,
+                        borderRadius: BorderRadius.circular(AppRadius.inner),
+                      ),
+                      child: Text(
+                        _themeError!,
+                        style: AppText.bodySm.copyWith(
+                          color: const Color(0xFFB51E4D),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                  Wrap(
+                    spacing: AppSpace.sm,
+                    runSpacing: AppSpace.sm,
+                    children: UserTheme.values.map((option) {
+                      final active = prefs.palette == option;
+                      final spec = paletteSpecFor(
+                        option,
+                        Theme.of(context).brightness,
+                      );
+                      return Semantics(
+                        button: true,
+                        selected: active,
+                        label: '${option.label} theme',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                          onTap: _savingPalette
+                              ? null
+                              : () => _selectPalette(option),
+                          child: Container(
+                            constraints: const BoxConstraints(
+                              minHeight: AppTheme.minTouchTarget,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpace.md,
+                              vertical: AppSpace.xs,
+                            ),
+                            decoration: BoxDecoration(
+                              color:
+                                  active ? tokens.brandTint : tokens.cardRaised,
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.pill),
+                              border: Border.all(
+                                color:
+                                    active ? tokens.brand : tokens.cardBorder,
+                                width: active ? 1.5 : 1,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 24,
+                                  height: 24,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: spec.backdropGradient,
+                                    border:
+                                        Border.all(color: tokens.cardBorder),
+                                  ),
+                                  child: Center(
+                                    child: Container(
+                                      width: 10,
+                                      height: 10,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: spec.brand,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpace.sm),
+                                Text(
+                                  option.label,
+                                  style: AppText.label.copyWith(
+                                    color: tokens.textPrimary,
+                                  ),
+                                ),
+                                if (active) ...[
+                                  const SizedBox(width: AppSpace.xs),
+                                  Icon(
+                                    Icons.check_rounded,
+                                    size: 16,
+                                    color: tokens.brand,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
                   ),
                 ],
               ),

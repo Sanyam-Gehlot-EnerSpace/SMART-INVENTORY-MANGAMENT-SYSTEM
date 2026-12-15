@@ -1,3 +1,5 @@
+import '../../../core/theme/app_theme_palette.dart';
+
 enum Role {
   admin('ADMIN'),
   staff('STAFF');
@@ -85,6 +87,7 @@ class User {
     required this.status,
     required this.mustChangePassword,
     this.twoFactorEnabled = false,
+    this.theme = UserTheme.classic,
     required this.permissions,
     required this.locationIds,
   });
@@ -97,6 +100,7 @@ class User {
   final UserStatus status;
   final bool mustChangePassword;
   final bool twoFactorEnabled;
+  final UserTheme theme;
   final Permissions permissions;
   final List<String> locationIds;
 
@@ -110,6 +114,7 @@ class User {
       status: UserStatus.fromString(json['status'] as String),
       mustChangePassword: json['mustChangePassword'] as bool? ?? false,
       twoFactorEnabled: json['twoFactorEnabled'] as bool? ?? false,
+      theme: UserTheme.fromString(json['theme'] as String?),
       permissions: Permissions.fromJson(
         json['permissions'] as Map<String, dynamic>,
       ),
@@ -119,7 +124,11 @@ class User {
     );
   }
 
-  User copyWith({bool? mustChangePassword, bool? twoFactorEnabled}) {
+  User copyWith({
+    bool? mustChangePassword,
+    bool? twoFactorEnabled,
+    UserTheme? theme,
+  }) {
     return User(
       id: id,
       name: name,
@@ -129,6 +138,7 @@ class User {
       status: status,
       mustChangePassword: mustChangePassword ?? this.mustChangePassword,
       twoFactorEnabled: twoFactorEnabled ?? this.twoFactorEnabled,
+      theme: theme ?? this.theme,
       permissions: permissions,
       locationIds: locationIds,
     );

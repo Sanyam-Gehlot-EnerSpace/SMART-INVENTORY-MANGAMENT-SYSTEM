@@ -23,7 +23,7 @@ class StatusChip extends StatelessWidget {
       StatusTone.healthy => (AppColors.healthyBg, const Color(0xFF147A4B)),
       StatusTone.warning => (AppColors.warningBg, const Color(0xFFA85908)),
       StatusTone.critical => (AppColors.criticalBg, const Color(0xFFB51E4D)),
-      StatusTone.info => (AppColors.brand100, AppColors.brand500),
+      StatusTone.info => (tokens.brandTint, tokens.brand),
       StatusTone.neutral => (tokens.muted, tokens.textSecondary),
     };
 

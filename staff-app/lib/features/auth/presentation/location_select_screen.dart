@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -100,10 +99,10 @@ class LocationSelectScreen extends ConsumerWidget {
                             child: Row(
                               children: [
                                 CircleAvatar(
-                                  backgroundColor: AppColors.brand100,
-                                  child: const Icon(
+                                  backgroundColor: tokens.brandTint,
+                                  child: Icon(
                                     Icons.warehouse_outlined,
-                                    color: AppColors.brand500,
+                                    color: tokens.brand,
                                   ),
                                 ),
                                 const SizedBox(width: AppSpace.lg),

@@ -3,6 +3,7 @@ import type {
   ChangePasswordInput,
   LoginInput,
   LoginOutcome,
+  ThemePreference,
   User,
   VerifyTwoFactorInput,
 } from './auth-api';
@@ -17,6 +18,7 @@ export interface AuthContextValue {
   verifyTwoFactor?: (input: VerifyTwoFactorInput) => Promise<User>;
   refreshUser?: () => Promise<void>;
   changePassword: (input: ChangePasswordInput) => Promise<void>;
+  updatePreferences: (theme: ThemePreference) => Promise<User>;
   logout: () => Promise<void>;
 }
 

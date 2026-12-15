@@ -115,7 +115,7 @@ class ActivityScreen extends ConsumerWidget {
                               ],
                             ),
                           ),
-<<<<<<< HEAD
+                          const SizedBox(width: AppSpace.sm),
                           Text(
                             qtyText,
                             style: AppText.mono.copyWith(
@@ -123,16 +123,6 @@ class ActivityScreen extends ConsumerWidget {
                                   ? AppColors.healthy
                                   : AppColors.critical,
                             ),
-=======
-                        ),
-                        const SizedBox(width: AppSpace.sm),
-                        Text(
-                          qtyText,
-                          style: AppText.mono.copyWith(
-                            color: m.qty >= 0
-                                ? AppColors.healthy
-                                : AppColors.critical,
->>>>>>> ui/design-polish
                           ),
                         ],
                       ),

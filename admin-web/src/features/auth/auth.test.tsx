@@ -14,6 +14,7 @@ const MOCK_USER: User = {
   status: 'ACTIVE',
   mustChangePassword: false,
   twoFactorEnabled: false,
+  theme: 'CLASSIC',
   permissions: {
     viewCost: true,
     editItems: true,

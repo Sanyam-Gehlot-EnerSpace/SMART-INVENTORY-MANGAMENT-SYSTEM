@@ -4,8 +4,11 @@ import '../../../core/models/location.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/storage/token_storage.dart';
+import '../../../core/theme/app_theme_palette.dart';
+import '../../profile/presentation/settings_controller.dart';
 import '../data/auth_repository.dart';
 import '../domain/auth_state.dart';
+import '../domain/user.dart';
 
 final tokenStorageProvider = Provider<TokenStorage>((ref) {
   return SecureTokenStorage();
@@ -51,6 +54,7 @@ class AuthController extends Notifier<AuthState> {
 
     try {
       final user = await _repo.getMe();
+      ref.read(settingsControllerProvider.notifier).syncPaletteFromUser(user.theme);
       if (user.mustChangePassword) {
         state = AuthState(
           status: AuthStatus.mustChangePassword,
@@ -103,6 +107,7 @@ class AuthController extends Notifier<AuthState> {
         identifier: identifier,
         password: password,
       );
+      ref.read(settingsControllerProvider.notifier).syncPaletteFromUser(user.theme);
 
       if (user.mustChangePassword) {
         state = AuthState(
@@ -221,6 +226,12 @@ class AuthController extends Notifier<AuthState> {
         errorMessage: e.friendlyMessage,
       );
     }
+  }
+
+  Future<User> updateThemePreference(UserTheme theme) async {
+    final updated = await _repo.updatePreferences(theme: theme);
+    state = state.copyWith(user: updated);
+    return updated;
   }
 
   Future<void> selectLocation(Location location) async {

@@ -31,6 +31,7 @@ describe('Role, permission, location-scope middleware, and DB constraints', () =
       role: 'ADMIN',
       status: 'ACTIVE',
       mustChangePassword: false,
+      theme: 'CLASSIC',
       permissions: {
         viewCost: true,
         editItems: true,
@@ -52,6 +53,7 @@ describe('Role, permission, location-scope middleware, and DB constraints', () =
       role: 'STAFF',
       status: 'ACTIVE',
       mustChangePassword: false,
+      theme: 'CLASSIC',
       permissions: {
         viewCost: false,
         editItems: false,

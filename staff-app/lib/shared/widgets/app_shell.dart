@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/network/connectivity_provider.dart';
-import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_tokens.dart';
@@ -269,7 +268,7 @@ class _RaisedScanButtonState extends State<_RaisedScanButton> {
               height: 64,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: AppColors.gradBarActive,
+                gradient: tokens.brandGradient,
                 boxShadow: AppShadow.float,
                 border: Border.all(
                   color: widget.selected
@@ -278,9 +277,9 @@ class _RaisedScanButtonState extends State<_RaisedScanButton> {
                   width: widget.selected ? 2.5 : 2,
                 ),
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.qr_code_scanner_rounded,
-                color: Colors.white,
+                color: tokens.textOnBrand,
                 size: 28,
               ),
             ),

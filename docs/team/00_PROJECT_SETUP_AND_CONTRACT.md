@@ -146,8 +146,9 @@ The base URL comes from env only; never hard-code it.
 ```ts
 Role = 'ADMIN'|'STAFF'
 UserStatus = 'ACTIVE'|'INACTIVE'|'BLOCKED'|'LOCKED'
+ThemePreference = 'CLASSIC'|'OCEAN'|'TEAL'|'LAVENDER'|'SAND'|'SLATE'
 Permissions { viewCost, editItems, createTransfers, exportData, printLabels, approveSmallAdjustments: boolean; approvalLimitQty: number }
-User { id, name, email, phone?, role, status, mustChangePassword, twoFactorEnabled, permissions, locationIds: string[] }
+User { id, name, email, phone?, role, status, mustChangePassword, twoFactorEnabled, theme, permissions, locationIds: string[] }
 Location { id, name, code, type:'WAREHOUSE'|'STORE'|'DAMAGE'|'QUARANTINE', active, allowNegative }
 Bin { id, locationId, code }
 Category { id, name, parentId? }   Brand { id, name }   Unit { id, name, symbol }
@@ -186,6 +187,7 @@ DashboardSummary { stockValue, skuCount, health:{healthy,low,out}, pendingApprov
 | POST `/auth/2fa/setup` | A S | → `{secret, otpauthUri}` |
 | POST `/auth/2fa/enable` | A S | `{code}` → `{enabled:true, backupCodes:string[]}` |
 | POST `/auth/2fa/disable` | A S | `{password, code}` → 204 |
+| PATCH `/auth/me/preferences` | A S | `{theme: ThemePreference}` → `User` |
 | POST `/auth/change-password` | A S | `{currentPassword,newPassword}` → 204 |
 | GET POST `/users`; GET PATCH `/users/{id}` | A | `User` fields; POST adds `tempPassword` |
 | POST `/users/{id}/reset-password`, `/users/{id}/force-logout` | A | → `{tempPassword}` / 204 |

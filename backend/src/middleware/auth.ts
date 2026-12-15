@@ -165,6 +165,7 @@ export async function authenticateRequest(req: Request): Promise<AuthUser> {
     status: dbUser.status,
     mustChangePassword: dbUser.mustChangePassword,
     twoFactorEnabled: dbUser.twoFactorEnabled,
+    theme: dbUser.theme,
     permissions: normalizePermissions(dbUser.permissions),
     locationIds: dbUser.userLocations.map((ul) => ul.locationId),
     sessionVersion: dbUser.sessionVersion,

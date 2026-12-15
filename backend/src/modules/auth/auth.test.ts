@@ -466,4 +466,46 @@ describe('Auth module (/api/v1/auth)', () => {
     expect(postDisableLogin.body.data.requiresTwoFactor).toBe(false);
     expect(postDisableLogin.body.data.user.twoFactorEnabled).toBe(false);
   });
+
+  it('persists user theme preference via PATCH /auth/me/preferences and rejects invalid themes', async () => {
+    const staffLogin = await request(app)
+      .post('/api/v1/auth/login')
+      .set('X-Client', 'mobile')
+      .send({ identifier: 'staff@smartinventory.local', password: 'Staff@1234' });
+    expect(staffLogin.status).toBe(200);
+    expect(staffLogin.body.data.user.theme).toBe('CLASSIC');
+    const token = staffLogin.body.data.accessToken as string;
+
+    const unauth = await request(app)
+      .patch('/api/v1/auth/me/preferences')
+      .send({ theme: 'OCEAN' });
+    expect(unauth.status).toBe(401);
+
+    const invalid = await request(app)
+      .patch('/api/v1/auth/me/preferences')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ theme: 'NEON' });
+    expect(invalid.status).toBe(400);
+
+    const patchRes = await request(app)
+      .patch('/api/v1/auth/me/preferences')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ theme: 'TEAL' });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.data.theme).toBe('TEAL');
+
+    const meRes = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${token}`);
+    expect(meRes.status).toBe(200);
+    expect(meRes.body.data.theme).toBe('TEAL');
+
+    // Reset back to CLASSIC so subsequent seed-state assumptions remain clean
+    const resetRes = await request(app)
+      .patch('/api/v1/auth/me/preferences')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ theme: 'CLASSIC' });
+    expect(resetRes.status).toBe(200);
+    expect(resetRes.body.data.theme).toBe('CLASSIC');
+  });
 });

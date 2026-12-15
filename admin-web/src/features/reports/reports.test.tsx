@@ -13,6 +13,7 @@ const ADMIN_CONTEXT: AuthContextValue = {
     status: 'ACTIVE',
     mustChangePassword: false,
     twoFactorEnabled: false,
+    theme: 'CLASSIC',
     permissions: {
       viewCost: true,
       editItems: true,
@@ -28,6 +29,7 @@ const ADMIN_CONTEXT: AuthContextValue = {
   mustChangePassword: false,
   login: vi.fn(),
   changePassword: vi.fn(),
+  updatePreferences: vi.fn(),
   logout: vi.fn(),
 };
 

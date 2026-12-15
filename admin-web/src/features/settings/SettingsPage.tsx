@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Moon, Plus, Sun, Trash2 } from 'lucide-react';
+import { Check, Moon, Plus, Sun, Trash2 } from 'lucide-react';
 import { isApiError } from '../../api/errors';
 import { useTheme } from '../../app/theme';
+import { THEME_PALETTES, type ThemePalette } from '../../app/theme-palettes';
 import {
   Badge,
   Button,
@@ -29,9 +30,9 @@ type SettingsSection = 'thresholds' | 'reasons' | 'security' | 'appearance';
 const APPLIES_TO_OPTIONS = ['ADJUSTMENT', 'DAMAGE', 'EXPIRED', 'WRITE_OFF', 'STOCK_OUT'];
 
 export function SettingsPage() {
-  const { user } = useAuth();
+  const { user, updatePreferences } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, palette, setPalette } = useTheme();
 
   const settingsQuery = useSettings();
   const updateSettings = useUpdateSettings();
@@ -47,6 +48,25 @@ export function SettingsPage() {
 
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [savingTheme, setSavingTheme] = useState(false);
+
+  const handleSelectPalette = async (next: ThemePalette) => {
+    const previous = palette;
+    setSaveNotice(null);
+    setSaveError(null);
+    setPalette(next);
+    setSavingTheme(true);
+    try {
+      await updatePreferences(next);
+      const label = THEME_PALETTES.find((p) => p.id === next)?.label ?? next;
+      setSaveNotice(`Theme updated to ${label}.`);
+    } catch (err) {
+      setPalette(previous);
+      setSaveError(isApiError(err) ? err.message : 'Unable to save theme preference.');
+    } finally {
+      setSavingTheme(false);
+    }
+  };
 
   useEffect(() => {
     const s = settingsQuery.data?.data;
@@ -186,37 +206,105 @@ export function SettingsPage() {
           {section === 'security' ? (
             <TwoFactorSecurityCard />
           ) : section === 'appearance' ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>Appearance</CardTitle>
-                <CardDescription>
-                  Switch between soft-glass light and deep-ink dark themes.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-sm font-medium text-[var(--text-primary)]">
-                    Current theme: {theme === 'dark' ? 'Dark' : 'Light'}
-                  </p>
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    Respects reduced motion preferences automatically.
-                  </p>
-                </div>
-                <Button variant="secondary" onClick={toggleTheme}>
-                  {theme === 'dark' ? (
-                    <>
-                      <Sun className="h-4 w-4" aria-hidden="true" />
-                      Switch to Light
-                    </>
-                  ) : (
-                    <>
-                      <Moon className="h-4 w-4" aria-hidden="true" />
-                      Switch to Dark
-                    </>
-                  )}
-                </Button>
-              </CardContent>
-            </Card>
+            <div className="space-y-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Appearance Mode</CardTitle>
+                  <CardDescription>
+                    Switch between light glass and dark mode. Your choice pairs with any color theme below.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-[var(--text-primary)]">
+                      Current mode: {theme === 'dark' ? 'Dark' : 'Light'}
+                    </p>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Respects reduced motion preferences automatically.
+                    </p>
+                  </div>
+                  <Button variant="secondary" onClick={toggleTheme}>
+                    {theme === 'dark' ? (
+                      <>
+                        <Sun className="h-4 w-4" aria-hidden="true" />
+                        Switch to Light
+                      </>
+                    ) : (
+                      <>
+                        <Moon className="h-4 w-4" aria-hidden="true" />
+                        Switch to Dark
+                      </>
+                    )}
+                  </Button>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>Color Theme</CardTitle>
+                  <CardDescription>
+                    Personalize backdrop gradient and accent color across Web and Mobile.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div
+                    role="radiogroup"
+                    aria-label="Color theme"
+                    className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+                  >
+                    {THEME_PALETTES.map((option) => {
+                      const active = palette === option.id;
+                      const start =
+                        theme === 'dark' ? option.darkCanvasStart : option.lightCanvasStart;
+                      const end =
+                        theme === 'dark' ? option.darkCanvasEnd : option.lightCanvasEnd;
+                      const accent =
+                        theme === 'dark' ? option.darkAccent : option.lightAccent;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          disabled={savingTheme}
+                          onClick={() => void handleSelectPalette(option.id)}
+                          className={cn(
+                            'flex items-center justify-between gap-3 rounded-[var(--radius-inner)] border p-3.5 text-left transition-all cursor-pointer disabled:opacity-60',
+                            active
+                              ? 'border-[var(--brand-500)] bg-[var(--brand-100)] shadow-[var(--shadow-card)]'
+                              : 'border-[var(--border-hairline)] bg-[var(--bg-card-raised)] hover:bg-[var(--bg-muted)]',
+                          )}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span
+                              aria-hidden="true"
+                              className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)]"
+                              style={{
+                                background: `linear-gradient(180deg, ${start} 0%, ${end} 100%)`,
+                              }}
+                            >
+                              <span
+                                className="h-3.5 w-3.5 rounded-full shadow-sm"
+                                style={{ backgroundColor: accent }}
+                              />
+                            </span>
+                            <span className="truncate text-sm font-medium text-[var(--text-primary)]">
+                              {option.label}
+                            </span>
+                          </div>
+                          {active && (
+                            <Check
+                              className="h-4 w-4 shrink-0 text-[var(--brand-500)]"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
           ) : (
             <form onSubmit={(e) => void handleSave(e)}>
               <Card>

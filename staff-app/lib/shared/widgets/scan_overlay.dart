@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tokens.dart';
 
 enum ScanFrameState { idle, success, notFound }
 
@@ -14,8 +15,9 @@ class ScanOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
     final color = switch (frameState) {
-      ScanFrameState.idle => AppColors.brand500,
+      ScanFrameState.idle => tokens.brand,
       ScanFrameState.success => AppColors.healthy,
       ScanFrameState.notFound => AppColors.warning,
     };

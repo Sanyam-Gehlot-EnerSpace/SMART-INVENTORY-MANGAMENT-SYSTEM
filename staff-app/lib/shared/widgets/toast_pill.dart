@@ -23,19 +23,19 @@ class ToastPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
     final (IconData icon, Color iconColor) = switch (tone) {
-      ToastTone.info => (Icons.schedule_rounded, AppColors.brand400),
+      ToastTone.info => (Icons.schedule_rounded, tokens.brandSoft),
       ToastTone.success => (Icons.check_circle_rounded, AppColors.healthy),
       ToastTone.error => (Icons.error_rounded, AppColors.critical),
     };
-
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpace.lg,
         vertical: AppSpace.sm,
       ),
       decoration: BoxDecoration(
-        color: AppColors.ink900,
+        color: tokens.primaryPillBg,
         borderRadius: BorderRadius.circular(AppRadius.pill),
         boxShadow: AppShadow.float,
       ),
@@ -48,7 +48,7 @@ class ToastPill extends StatelessWidget {
             child: Text(
               message,
               style: AppText.bodySm.copyWith(
-                color: Colors.white,
+                color: tokens.primaryPillFg,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -61,12 +61,12 @@ class ToastPill extends StatelessWidget {
                 onAction!();
               },
               style: TextButton.styleFrom(
-                foregroundColor: AppColors.brand200,
+                foregroundColor: tokens.brandSoft,
                 minimumSize: const Size(48, 48),
               ),
               child: Text(
                 actionLabel!,
-                style: AppText.label.copyWith(color: AppColors.brand200),
+                style: AppText.label.copyWith(color: tokens.brandSoft),
               ),
             ),
           ],

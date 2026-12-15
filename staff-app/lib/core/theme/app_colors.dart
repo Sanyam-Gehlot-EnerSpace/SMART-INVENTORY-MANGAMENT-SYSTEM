@@ -12,7 +12,7 @@ class AppColors {
   // Text
   static const textPrimary = Color(0xFF0F1424);
   static const textSecondary = Color(0xFF5B6478);
-  static const textTertiary = Color(0xFF8F97A8);
+  static const textTertiary = Color(0xFF5C657A);
 
   // Brand
   static const brand500 = Color(0xFF3B5BFF);

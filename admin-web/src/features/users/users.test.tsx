@@ -36,6 +36,7 @@ describe('UsersPage', () => {
               status: 'ACTIVE',
               mustChangePassword: true,
               twoFactorEnabled: false,
+              theme: 'CLASSIC',
               permissions: {
                 viewCost: false,
                 editItems: false,
@@ -63,6 +64,7 @@ describe('UsersPage', () => {
               status: 'ACTIVE',
               mustChangePassword: false,
               twoFactorEnabled: false,
+              theme: 'CLASSIC',
               permissions: {
                 viewCost: false,
                 editItems: false,

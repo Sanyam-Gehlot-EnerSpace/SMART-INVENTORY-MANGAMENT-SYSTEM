@@ -73,6 +73,15 @@ enum NotificationType {
   MANUAL_RECEIPT
 }
 
+enum ThemePreference {
+  CLASSIC
+  OCEAN
+  TEAL
+  LAVENDER
+  SAND
+  SLATE
+}
+
 model User {
   id                 String     @id @default(uuid()) @db.Uuid
   name               String
@@ -80,13 +89,14 @@ model User {
   phone              String?    @unique
   passwordHash       String     @map("password_hash")
   role               Role
-  status                   UserStatus @default(ACTIVE)
-  mustChangePassword       Boolean    @default(false) @map("must_change_password")
-  twoFactorEnabled         Boolean    @default(false) @map("two_factor_enabled")
-  twoFactorSecret          String?    @map("two_factor_secret")
-  twoFactorPendingSecret   String?    @map("two_factor_pending_secret")
-  twoFactorBackupCodes     Json       @default("[]") @map("two_factor_backup_codes") @db.JsonB
-  permissions              Json       @db.JsonB
+  status                   UserStatus      @default(ACTIVE)
+  mustChangePassword       Boolean         @default(false) @map("must_change_password")
+  twoFactorEnabled         Boolean         @default(false) @map("two_factor_enabled")
+  twoFactorSecret          String?         @map("two_factor_secret")
+  twoFactorPendingSecret   String?         @map("two_factor_pending_secret")
+  twoFactorBackupCodes     Json            @default("[]") @map("two_factor_backup_codes") @db.JsonB
+  theme                    ThemePreference @default(CLASSIC)
+  permissions              Json            @db.JsonB
   failedLogins       Int        @default(0) @map("failed_logins")
   sessionVersion     Int        @default(1) @map("session_version")
   createdAt          DateTime   @default(now()) @map("created_at")

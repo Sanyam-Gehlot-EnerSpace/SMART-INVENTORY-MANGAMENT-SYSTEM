@@ -2,8 +2,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'app_colors.dart';
 import 'app_text.dart';
+import 'app_theme_palette.dart';
 import 'app_tokens.dart';
 
 /// Application light and dark Material 3 themes aligned with DESIGN_STAFF_MOBILE.md §3 & §12.
@@ -39,20 +39,22 @@ class AppTheme {
     return EdgeInsets.fromLTRB(h, top, h, bottom);
   }
 
-  static ThemeData light() {
+  static ThemeData light({UserTheme palette = UserTheme.classic}) {
+    final tokens = AppTokens.fromPalette(palette, Brightness.light);
     final colorScheme = ColorScheme.fromSeed(
-      seedColor: AppColors.brand500,
+      seedColor: tokens.brand,
       brightness: Brightness.light,
     );
-    return _baseTheme(colorScheme, AppTokens.light);
+    return _baseTheme(colorScheme, tokens);
   }
 
-  static ThemeData dark() {
+  static ThemeData dark({UserTheme palette = UserTheme.classic}) {
+    final tokens = AppTokens.fromPalette(palette, Brightness.dark);
     final colorScheme = ColorScheme.fromSeed(
-      seedColor: AppColorsDark.brand500,
+      seedColor: tokens.brand,
       brightness: Brightness.dark,
     );
-    return _baseTheme(colorScheme, AppTokens.dark);
+    return _baseTheme(colorScheme, tokens);
   }
 
   static ThemeData _baseTheme(ColorScheme colorScheme, AppTokens tokens) {
@@ -158,8 +160,8 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.ink900,
-        contentTextStyle: AppText.bodySm.copyWith(color: Colors.white),
+        backgroundColor: tokens.primaryPillBg,
+        contentTextStyle: AppText.bodySm.copyWith(color: tokens.primaryPillFg),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.inner),
         ),
