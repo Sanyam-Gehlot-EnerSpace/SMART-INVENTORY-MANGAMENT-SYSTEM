@@ -49,11 +49,52 @@ export function verifyAccessToken(token: string): AccessTokenPayload {
     typeof decoded !== 'object' ||
     decoded === null ||
     typeof decoded.sub !== 'string' ||
-    typeof decoded.sessionVersion !== 'number'
+    typeof decoded.sessionVersion !== 'number' ||
+    'purpose' in decoded
   ) {
     throw new AppError(401, 'UNAUTHENTICATED', 'Missing or invalid access token');
   }
   return decoded as AccessTokenPayload;
+}
+
+export function signTwoFactorChallengeToken(user: {
+  id: string;
+  sessionVersion: number;
+}): string {
+  return jwt.sign(
+    {
+      sub: user.id,
+      sessionVersion: user.sessionVersion,
+      purpose: '2fa_challenge',
+    },
+    env.jwtSecret,
+    { expiresIn: '5m' },
+  );
+}
+
+export function verifyTwoFactorChallengeToken(token: string): {
+  sub: string;
+  sessionVersion: number;
+} {
+  let decoded: unknown;
+  try {
+    decoded = jwt.verify(token, env.jwtSecret);
+  } catch {
+    throw new AppError(401, 'UNAUTHENTICATED', 'Invalid or expired two-factor challenge');
+  }
+  if (
+    typeof decoded !== 'object' ||
+    decoded === null ||
+    !('purpose' in decoded) ||
+    decoded.purpose !== '2fa_challenge' ||
+    !('sub' in decoded) ||
+    typeof decoded.sub !== 'string' ||
+    !('sessionVersion' in decoded) ||
+    typeof decoded.sessionVersion !== 'number'
+  ) {
+    throw new AppError(401, 'UNAUTHENTICATED', 'Invalid or expired two-factor challenge');
+  }
+  return { sub: decoded.sub, sessionVersion: decoded.sessionVersion };
 }
 
 function normalizePath(req: Request): string {
@@ -123,6 +164,7 @@ export async function authenticateRequest(req: Request): Promise<AuthUser> {
     role: dbUser.role,
     status: dbUser.status,
     mustChangePassword: dbUser.mustChangePassword,
+    twoFactorEnabled: dbUser.twoFactorEnabled,
     permissions: normalizePermissions(dbUser.permissions),
     locationIds: dbUser.userLocations.map((ul) => ul.locationId),
     sessionVersion: dbUser.sessionVersion,

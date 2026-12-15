@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { app, createApp } from '../../app.js';
 import { prisma } from '../../lib/db.js';
 import { hashToken } from '../../middleware/auth.js';
+import { generateTotp } from './totp.js';
 
 describe('Auth module (/api/v1/auth)', () => {
   const createdUserIds: string[] = [];
@@ -334,5 +335,135 @@ describe('Auth module (/api/v1/auth)', () => {
     const ref3 = await request(limitedApp).post('/api/v1/auth/refresh').send({});
     expect(ref3.status).toBe(429);
     expect(ref3.body.error.code).toBe('RATE_LIMITED');
+  });
+
+  it('sets up, enables, challenges, accepts single-use backup codes, and disables 2FA', async () => {
+    const tfaEmail = `auth-2fa-${Date.now()}@smartinventory.local`;
+    const pass = 'AdminTwoFactor@123';
+    const passwordHash = await argon2.hash(pass);
+
+    const adminUser = await prisma.user.create({
+      data: {
+        name: '2FA Admin',
+        email: tfaEmail,
+        passwordHash,
+        role: 'ADMIN',
+        status: 'ACTIVE',
+        mustChangePassword: false,
+        permissions: {
+          viewCost: true,
+          editItems: true,
+          createTransfers: true,
+          exportData: true,
+          printLabels: true,
+          approveSmallAdjustments: true,
+          approvalLimitQty: 999,
+        },
+      },
+    });
+    createdUserIds.push(adminUser.id);
+
+    const initialLogin = await request(app)
+      .post('/api/v1/auth/login')
+      .set('X-Client', 'web')
+      .send({ identifier: tfaEmail, password: pass });
+    expect(initialLogin.status).toBe(200);
+    expect(initialLogin.body.data.requiresTwoFactor).toBe(false);
+    const accessToken = initialLogin.body.data.accessToken as string;
+
+    const setupRes = await request(app)
+      .post('/api/v1/auth/2fa/setup')
+      .set('Authorization', `Bearer ${accessToken}`);
+    expect(setupRes.status).toBe(200);
+    const secret = setupRes.body.data.secret as string;
+    expect(secret.length).toBeGreaterThanOrEqual(16);
+    expect(setupRes.body.data.otpauthUri).toContain(`secret=${secret}`);
+
+    const badEnable = await request(app)
+      .post('/api/v1/auth/2fa/enable')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ code: '000000' });
+    // Even in rare collision, wrong code is rejected in practice; verify exact different code
+    if (generateTotp(secret) === '000000') {
+      expect(badEnable.status).toBe(200);
+    } else {
+      expect(badEnable.status).toBe(400);
+    }
+
+    const validOtp = generateTotp(secret);
+    const enableRes = await request(app)
+      .post('/api/v1/auth/2fa/enable')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ code: validOtp });
+    expect(enableRes.status).toBe(200);
+    expect(enableRes.body.data.enabled).toBe(true);
+    const backupCodes = enableRes.body.data.backupCodes as string[];
+    expect(backupCodes).toHaveLength(8);
+
+    // Step 1 login now returns a 2FA challenge instead of issuing tokens
+    const challengeLogin = await request(app)
+      .post('/api/v1/auth/login')
+      .set('X-Client', 'web')
+      .send({ identifier: tfaEmail, password: pass });
+    expect(challengeLogin.status).toBe(200);
+    expect(challengeLogin.body.data.requiresTwoFactor).toBe(true);
+    expect(challengeLogin.body.data.accessToken).toBeUndefined();
+    const challengeToken = challengeLogin.body.data.challengeToken as string;
+    expect(challengeToken).toBeTypeOf('string');
+
+    // Challenge token cannot be used directly on authenticated endpoints
+    const misuseRes = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${challengeToken}`);
+    expect(misuseRes.status).toBe(401);
+
+    // Invalid code fails
+    const badCode = validOtp === '111111' ? '222222' : '111111';
+    const wrongOtpLogin = await request(app)
+      .post('/api/v1/auth/login/2fa')
+      .set('X-Client', 'web')
+      .send({ challengeToken, code: badCode });
+    expect(wrongOtpLogin.status).toBe(401);
+
+    // Single-use backup code completes login
+    const backupLogin = await request(app)
+      .post('/api/v1/auth/login/2fa')
+      .set('X-Client', 'mobile')
+      .send({ challengeToken, code: backupCodes[0] });
+    expect(backupLogin.status).toBe(200);
+    expect(backupLogin.body.data.accessToken).toBeTypeOf('string');
+    expect(backupLogin.body.data.refreshToken).toMatch(/^rt_/);
+    expect(backupLogin.body.data.user.twoFactorEnabled).toBe(true);
+
+    // Same backup code cannot be reused
+    const reuseBackup = await request(app)
+      .post('/api/v1/auth/login/2fa')
+      .set('X-Client', 'mobile')
+      .send({ challengeToken, code: backupCodes[0] });
+    expect(reuseBackup.status).toBe(401);
+
+    // TOTP completes login
+    const totpLogin = await request(app)
+      .post('/api/v1/auth/login/2fa')
+      .set('X-Client', 'web')
+      .send({ challengeToken, code: generateTotp(secret) });
+    expect(totpLogin.status).toBe(200);
+    const verifiedToken = totpLogin.body.data.accessToken as string;
+
+    // Disable 2FA
+    const disableRes = await request(app)
+      .post('/api/v1/auth/2fa/disable')
+      .set('Authorization', `Bearer ${verifiedToken}`)
+      .send({ password: pass, code: generateTotp(secret) });
+    expect(disableRes.status).toBe(204);
+
+    // Login succeeds directly again
+    const postDisableLogin = await request(app)
+      .post('/api/v1/auth/login')
+      .set('X-Client', 'web')
+      .send({ identifier: tfaEmail, password: pass });
+    expect(postDisableLogin.status).toBe(200);
+    expect(postDisableLogin.body.data.requiresTwoFactor).toBe(false);
+    expect(postDisableLogin.body.data.user.twoFactorEnabled).toBe(false);
   });
 });

@@ -75,6 +75,48 @@ export function createAuthRouter(options: AuthRouterOptions = {}): Router {
         ip: req.ip,
       });
 
+      if (result.requiresTwoFactor) {
+        sendData(res, {
+          requiresTwoFactor: true,
+          challengeToken: result.challengeToken,
+        });
+        return;
+      }
+
+      if (isMobileClient(req)) {
+        sendData(res, {
+          accessToken: result.accessToken,
+          refreshToken: result.refreshToken,
+          user: result.user,
+          requiresTwoFactor: false,
+        });
+        return;
+      }
+
+      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions());
+      sendData(res, {
+        accessToken: result.accessToken,
+        user: result.user,
+        requiresTwoFactor: false,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/login/2fa', loginLimiter, async (req, res, next) => {
+    try {
+      const { challengeToken, code } = req.body as {
+        challengeToken: string;
+        code: string;
+      };
+      const result = await authService.verifyTwoFactorLogin({
+        challengeToken,
+        code,
+        device: req.header('user-agent'),
+        ip: req.ip,
+      });
+
       if (isMobileClient(req)) {
         sendData(res, {
           accessToken: result.accessToken,
@@ -150,6 +192,51 @@ export function createAuthRouter(options: AuthRouterOptions = {}): Router {
         userId: req.user!.id,
         currentPassword,
         newPassword,
+        device: req.header('user-agent'),
+        ip: req.ip,
+      });
+      res.status(204).send();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/2fa/setup', authenticate, async (req, res, next) => {
+    try {
+      const result = await authService.setupTwoFactor({
+        userId: req.user!.id,
+      });
+      sendData(res, result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/2fa/enable', authenticate, async (req, res, next) => {
+    try {
+      const { code } = req.body as { code: string };
+      const result = await authService.enableTwoFactor({
+        userId: req.user!.id,
+        code,
+        device: req.header('user-agent'),
+        ip: req.ip,
+      });
+      sendData(res, result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/2fa/disable', authenticate, async (req, res, next) => {
+    try {
+      const { password, code } = req.body as {
+        password: string;
+        code: string;
+      };
+      await authService.disableTwoFactor({
+        userId: req.user!.id,
+        password,
+        code,
         device: req.header('user-agent'),
         ip: req.ip,
       });

@@ -137,3 +137,55 @@ export async function updatePassword(userId: string, passwordHash: string): Prom
     },
   });
 }
+
+export async function setPendingTwoFactorSecret(
+  userId: string,
+  pendingSecret: string,
+): Promise<void> {
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      twoFactorPendingSecret: pendingSecret,
+    },
+  });
+}
+
+export async function enableTwoFactor(
+  userId: string,
+  secret: string,
+  backupCodeHashes: string[],
+): Promise<void> {
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      twoFactorEnabled: true,
+      twoFactorSecret: secret,
+      twoFactorPendingSecret: null,
+      twoFactorBackupCodes: backupCodeHashes,
+    },
+  });
+}
+
+export async function updateTwoFactorBackupCodes(
+  userId: string,
+  remainingHashes: string[],
+): Promise<void> {
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      twoFactorBackupCodes: remainingHashes,
+    },
+  });
+}
+
+export async function disableTwoFactor(userId: string): Promise<void> {
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      twoFactorEnabled: false,
+      twoFactorSecret: null,
+      twoFactorPendingSecret: null,
+      twoFactorBackupCodes: [],
+    },
+  });
+}
