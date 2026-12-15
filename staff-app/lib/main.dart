@@ -36,8 +36,8 @@ class _StaffAppState extends ConsumerState<StaffApp> {
     final prefs = ref.watch(settingsControllerProvider);
     return MaterialApp.router(
       title: 'Smart Inventory Staff',
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
+      theme: AppTheme.light(palette: prefs.palette),
+      darkTheme: AppTheme.dark(palette: prefs.palette),
       themeMode: prefs.themeMode,
       routerConfig: router,
     );

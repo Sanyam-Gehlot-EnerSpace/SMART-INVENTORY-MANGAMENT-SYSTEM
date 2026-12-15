@@ -2,8 +2,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'app_colors.dart';
 import 'app_text.dart';
+import 'app_theme_palette.dart';
 import 'app_tokens.dart';
 
 /// Application light and dark Material 3 themes aligned with DESIGN_STAFF_MOBILE.md §3 & §12.
@@ -12,20 +12,22 @@ class AppTheme {
   static const double primaryActionHeight = 56.0;
   static const Curve softEase = Cubic(0.22, 1, 0.36, 1);
 
-  static ThemeData light() {
+  static ThemeData light({UserTheme palette = UserTheme.classic}) {
+    final tokens = AppTokens.fromPalette(palette, Brightness.light);
     final colorScheme = ColorScheme.fromSeed(
-      seedColor: AppColors.brand500,
+      seedColor: tokens.brand,
       brightness: Brightness.light,
     );
-    return _baseTheme(colorScheme, AppTokens.light);
+    return _baseTheme(colorScheme, tokens);
   }
 
-  static ThemeData dark() {
+  static ThemeData dark({UserTheme palette = UserTheme.classic}) {
+    final tokens = AppTokens.fromPalette(palette, Brightness.dark);
     final colorScheme = ColorScheme.fromSeed(
-      seedColor: AppColorsDark.brand500,
+      seedColor: tokens.brand,
       brightness: Brightness.dark,
     );
-    return _baseTheme(colorScheme, AppTokens.dark);
+    return _baseTheme(colorScheme, tokens);
   }
 
   static ThemeData _baseTheme(ColorScheme colorScheme, AppTokens tokens) {

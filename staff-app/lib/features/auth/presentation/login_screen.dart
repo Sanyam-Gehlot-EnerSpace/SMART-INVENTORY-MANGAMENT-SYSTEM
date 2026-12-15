@@ -61,14 +61,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           child: Container(
                             width: 56,
                             height: 56,
-                            decoration: const BoxDecoration(
+                            decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              gradient: AppColors.gradBarActive,
+                              gradient: tokens.brandGradient,
                             ),
-                            child: const Icon(
+                            child: Icon(
                               Icons.inventory_2_rounded,
                               size: 28,
-                              color: Colors.white,
+                              color: tokens.textOnBrand,
                             ),
                           ),
                         ),

@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../../../core/models/location.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/storage/token_storage.dart';
+import '../../../core/theme/app_theme_palette.dart';
 import '../domain/user.dart';
 
 abstract class AuthRepository {
@@ -12,6 +13,7 @@ abstract class AuthRepository {
     required String newPassword,
   });
   Future<User> getMe();
+  Future<User> updatePreferences({required UserTheme theme});
   Future<List<Location>> getLocations();
   Future<void> logout();
 }
@@ -73,6 +75,20 @@ class RemoteAuthRepository implements AuthRepository {
   Future<User> getMe() async {
     try {
       final response = await dio.get<Map<String, dynamic>>('/auth/me');
+      final data = response.data?['data'] as Map<String, dynamic>;
+      return User.fromJson(data);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  @override
+  Future<User> updatePreferences({required UserTheme theme}) async {
+    try {
+      final response = await dio.patch<Map<String, dynamic>>(
+        '/auth/me/preferences',
+        data: {'theme': theme.value},
+      );
       final data = response.data?['data'] as Map<String, dynamic>;
       return User.fromJson(data);
     } on DioException catch (e) {

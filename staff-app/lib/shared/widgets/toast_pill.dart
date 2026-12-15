@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_tokens.dart';
@@ -19,13 +18,14 @@ class ToastPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpace.lg,
         vertical: AppSpace.sm,
       ),
       decoration: BoxDecoration(
-        color: AppColors.ink900,
+        color: tokens.primaryPillBg,
         borderRadius: BorderRadius.circular(AppRadius.pill),
         boxShadow: AppShadow.float,
       ),
@@ -36,7 +36,7 @@ class ToastPill extends StatelessWidget {
             child: Text(
               message,
               style: AppText.bodySm.copyWith(
-                color: Colors.white,
+                color: tokens.primaryPillFg,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -49,12 +49,12 @@ class ToastPill extends StatelessWidget {
                 onAction!();
               },
               style: TextButton.styleFrom(
-                foregroundColor: AppColors.brand200,
+                foregroundColor: tokens.brandSoft,
                 minimumSize: const Size(48, 48),
               ),
               child: Text(
                 actionLabel!,
-                style: AppText.label.copyWith(color: AppColors.brand200),
+                style: AppText.label.copyWith(color: tokens.brandSoft),
               ),
             ),
           ],

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'app_colors.dart';
+import 'app_theme_palette.dart';
 
 class AppSpace {
   static const xs = 4.0;
@@ -52,6 +52,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.textSecondary,
     required this.textTertiary,
     required this.brand,
+    required this.brandTint,
+    required this.brandSoft,
+    required this.brandGradient,
+    required this.textOnBrand,
     required this.primaryPillBg,
     required this.primaryPillFg,
   });
@@ -66,38 +70,39 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final Color textSecondary;
   final Color textTertiary;
   final Color brand;
+  final Color brandTint;
+  final Color brandSoft;
+  final LinearGradient brandGradient;
+  final Color textOnBrand;
   final Color primaryPillBg;
   final Color primaryPillFg;
 
-  static final light = AppTokens(
-    backdropGradient: AppColors.gradBackdrop,
-    shell: AppColors.shell,
-    card: AppColors.card,
-    cardRaised: AppColors.cardRaised,
-    muted: AppColors.muted,
-    cardBorder: Colors.white.withValues(alpha: 0.7),
-    textPrimary: AppColors.textPrimary,
-    textSecondary: AppColors.textSecondary,
-    textTertiary: AppColors.textTertiary,
-    brand: AppColors.brand500,
-    primaryPillBg: AppColors.ink900,
-    primaryPillFg: Colors.white,
-  );
+  static AppTokens fromPalette(UserTheme theme, Brightness brightness) {
+    final spec = paletteSpecFor(theme, brightness);
+    final isDark = brightness == Brightness.dark;
+    return AppTokens(
+      backdropGradient: spec.backdropGradient,
+      shell: spec.shell,
+      card: spec.card,
+      cardRaised: spec.cardRaised,
+      muted: spec.muted,
+      cardBorder: Colors.white.withValues(alpha: isDark ? 0.12 : 0.7),
+      textPrimary: spec.textPrimary,
+      textSecondary: spec.textSecondary,
+      textTertiary: spec.textTertiary,
+      brand: spec.brand,
+      brandTint: spec.brandTint,
+      brandSoft: spec.brandSoft,
+      brandGradient: spec.brandGradient,
+      textOnBrand: spec.textOnBrand,
+      primaryPillBg: spec.ink900,
+      primaryPillFg: spec.textOnInk,
+    );
+  }
 
-  static final dark = AppTokens(
-    backdropGradient: AppColorsDark.gradBackdrop,
-    shell: AppColorsDark.shell,
-    card: AppColorsDark.card,
-    cardRaised: AppColorsDark.cardRaised,
-    muted: AppColorsDark.muted,
-    cardBorder: Colors.white.withValues(alpha: 0.12),
-    textPrimary: AppColorsDark.textPrimary,
-    textSecondary: AppColorsDark.textSecondary,
-    textTertiary: AppColorsDark.textTertiary,
-    brand: AppColorsDark.brand500,
-    primaryPillBg: AppColorsDark.ink900,
-    primaryPillFg: AppColorsDark.canvasStart,
-  );
+  static final light = fromPalette(UserTheme.classic, Brightness.light);
+
+  static final dark = fromPalette(UserTheme.classic, Brightness.dark);
 
   @override
   AppTokens copyWith({
@@ -111,6 +116,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
     Color? textSecondary,
     Color? textTertiary,
     Color? brand,
+    Color? brandTint,
+    Color? brandSoft,
+    LinearGradient? brandGradient,
+    Color? textOnBrand,
     Color? primaryPillBg,
     Color? primaryPillFg,
   }) {
@@ -125,6 +134,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
       textSecondary: textSecondary ?? this.textSecondary,
       textTertiary: textTertiary ?? this.textTertiary,
       brand: brand ?? this.brand,
+      brandTint: brandTint ?? this.brandTint,
+      brandSoft: brandSoft ?? this.brandSoft,
+      brandGradient: brandGradient ?? this.brandGradient,
+      textOnBrand: textOnBrand ?? this.textOnBrand,
       primaryPillBg: primaryPillBg ?? this.primaryPillBg,
       primaryPillFg: primaryPillFg ?? this.primaryPillFg,
     );
@@ -148,6 +161,12 @@ class AppTokens extends ThemeExtension<AppTokens> {
       textTertiary:
           Color.lerp(textTertiary, other.textTertiary, t) ?? textTertiary,
       brand: Color.lerp(brand, other.brand, t) ?? brand,
+      brandTint: Color.lerp(brandTint, other.brandTint, t) ?? brandTint,
+      brandSoft: Color.lerp(brandSoft, other.brandSoft, t) ?? brandSoft,
+      brandGradient: LinearGradient.lerp(brandGradient, other.brandGradient, t) ??
+          brandGradient,
+      textOnBrand:
+          Color.lerp(textOnBrand, other.textOnBrand, t) ?? textOnBrand,
       primaryPillBg:
           Color.lerp(primaryPillBg, other.primaryPillBg, t) ?? primaryPillBg,
       primaryPillFg:
