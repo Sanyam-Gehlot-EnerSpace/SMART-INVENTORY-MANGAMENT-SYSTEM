@@ -1,100 +1,162 @@
 # Smart Inventory Management System
 
-A multi-location inventory management system connecting warehouse floor staff and office administrators in real time across three components:
+A **multi-location, real-time inventory management system** connecting **warehouse/store floor staff** (on mobile phones) and **administrators/managers** (on a desktop web portal) around a single, tamper-resistant PostgreSQL database.
+
+Whether you are a **business stakeholder, store manager, QA tester, or software engineer**, this document explains **what the project is, why every rule exists, how every screen works, and how to build, run, inspect, and test the entire system from scratch.**
 
 | Component | Folder | Who Uses It | Purpose |
 |---|---|---|---|
-| **Backend API & Database** | `backend/` | Runs on server / laptop | Single source of truth for inventory counts, user security, validations, approvals, and photo uploads |
-| **Admin Web Portal** | `admin-web/` | Store & Warehouse Managers (Desktop Browser) | Create items/users/warehouses, approve staff requests, monitor alerts, view analytics & audit logs |
-| **Staff Mobile App** | `staff-app/` | Warehouse & Store Staff (Android / iOS Phone) | Scan barcodes, receive/issue stock, move bins, transfer between sites, and submit damage/adjustment requests |
+| **Backend API & Database** | `backend/` | Runs on server or laptop (`:4000`) | Single source of truth for stock counts, immutable ledger, user authentication, 2FA, validations, approvals, notifications, and photo uploads |
+| **Admin Web Portal** | `admin-web/` | Store & Warehouse Managers (`:5173`, Desktop Browser) | Manage items, bulk CSV imports, barcode labels, warehouses/bins, users, approval queues, transfers, live alerts, analytics, and CSV reports |
+| **Staff Mobile App** | `staff-app/` | Warehouse & Store Floor Staff (Android / iOS) | Scan barcodes (single or continuous), receive/issue stock with 10-second undo, move bins, send/receive transfers, and submit damage/adjustment/new-item requests with photos |
 
 ---
 
 ## Table of Contents
 
-1. [Plain-English Guide (For Non-Technical Readers)](#1-plain-english-guide-for-non-technical-readers)
-2. [How Every Part Works Together (System Architecture)](#2-how-every-part-works-together-system-architecture)
-3. [What Is Included in Both Apps](#3-what-is-included-in-both-apps)
-4. [Technical Prerequisites & Toolchain Versions](#4-technical-prerequisites--toolchain-versions)
-5. [Step-by-Step Build & Run Guide (Full Local Stack)](#5-step-by-step-build--run-guide-full-local-stack)
-6. [Seeded Test Accounts & Sample Data](#6-seeded-test-accounts--sample-data)
-7. [Step-by-Step Simultaneous Testing Guide (Web + Phone + Backend Validations)](#7-step-by-step-simultaneous-testing-guide-web--phone--backend-validations)
-8. [Automated Quality Checks & End-to-End Verification](#8-automated-quality-checks--end-to-end-verification)
-9. [Database Visibility, Viewer Setup & Team Sync](#9-database-visibility-viewer-setup--team-sync)
-10. [Troubleshooting Common Setup Issues](#10-troubleshooting-common-setup-issues)
-11. [Known Phase 1 Scope Limits](#11-known-phase-1-scope-limits)
+1. [Project Definition & Business Purpose (Non-Technical Overview)](#1-project-definition--business-purpose-non-technical-overview)
+2. [Roles, Permissions & Security Boundaries](#2-roles-permissions--security-boundaries)
+3. [Plain-English Glossary of Inventory Concepts](#3-plain-english-glossary-of-inventory-concepts)
+4. [Complete Feature & Screen Breakdown](#4-complete-feature--screen-breakdown)
+5. [Built-in Business Rules, Safety Checks & Validations](#5-built-in-business-rules-safety-checks--validations)
+6. [System Architecture & Repository Structure](#6-system-architecture--repository-structure)
+7. [Technical Prerequisites & Toolchain Versions](#7-technical-prerequisites--toolchain-versions)
+8. [Quick Start (`./start-all.sh`) & Manual Step-by-Step Build Guide](#8-quick-start-start-allsh--manual-step-by-step-build-guide)
+9. [Seeded Demo Accounts & Sample Data](#9-seeded-demo-accounts--sample-data)
+10. [Simultaneous End-to-End Testing Guide (Web + Phone + Database)](#10-simultaneous-end-to-end-testing-guide-web--phone--database)
+11. [Database Visibility, Viewer Setup & Team Sync](#11-database-visibility-viewer-setup--team-sync)
+12. [Automated Quality Checks & CI Verification](#12-automated-quality-checks--ci-verification)
+13. [Troubleshooting Common Issues](#13-troubleshooting-common-issues)
+14. [Implemented Scope vs. Future Roadmap (Phases 2–4)](#14-implemented-scope-vs-future-roadmap-phases-24)
 
 ---
 
-## 1. Plain-English Guide (For Non-Technical Readers)
+## 1. Project Definition & Business Purpose (Non-Technical Overview)
 
-If you are reviewing, managing, or testing this product without a coding background, here is what the terms in the app mean:
+### What Problem Does This System Solve?
+Many growing retail stores and warehouses track inventory using spreadsheets, paper registers, or disconnected apps. That creates five everyday problems:
+1. **Ghost Stock & Silent Edits:** Anyone can overwrite a number in a spreadsheet without leaving a trail of *who* changed it, *when*, or *why*.
+2. **Negative Stock & Double Counting:** Without strict locking, two staff members tapping "Submit" at the same time—or tapping twice on slow Wi-Fi—can deduct stock twice or push inventory below zero.
+3. **Zero Accountability for Damage or Adjustments:** Floor staff might throw away damaged goods or change counts without manager sign-off or photo evidence.
+4. **Blind Spots Across Locations:** Head office cannot see what is in **Main Warehouse (`WH-MAIN`)** versus **Store A (`ST-A`)**, or track goods currently sitting on a truck between sites (**In-Transit**).
+5. **No Real-Time Alerts:** Managers only find out an item ran out *after* a customer tries to buy it.
 
-- **Location (`WH-MAIN`, `ST-A`):** A physical warehouse or retail store. Stock is tracked separately at each location.
-- **Bin (`A-01-01`, `S-01-01`):** A specific shelf, aisle, or rack inside a location.
-- **SKU (Stock Keeping Unit):** The unique item code (for example `SKU-001` for *Cordless Drill 18V*). Two items cannot share the same SKU.
-- **Barcode (`8901234567890`):** The scannable number on a product label. Staff can scan it with the phone camera or type it manually.
-- **Stock Movement (Ledger):** Every time stock enters, leaves, moves bins, or transfers, the backend records an immutable history entry (`+10`, `-5`, etc.) instead of silently overwriting numbers. Current stock must always equal the sum of all recorded movements.
-- **Receive Stock (`Stock In`):** Adding newly arrived goods to a warehouse.
-- **Issue Stock (`Stock Out`):** Taking goods out of a warehouse for use, sale, or dispatch.
-- **Negative Stock Protection:** Warehouses are configured (`allowNegative: false`) so staff cannot issue more units than are actually in stock. The backend automatically blocks invalid deductions.
-- **10-Second Undo (Staff App):** When a staff member taps *Receive*, *Issue*, *Bin Move*, or *Transfer Send*, a 10-second countdown appears so accidental taps can be cancelled before reaching the server.
-- **Idempotency (Double-Tap Protection):** Even if someone taps *Submit* or *Approve* twice on slow Wi-Fi, the server uses a unique request key (`Idempotency-Key`) to ensure the stock change happens **only once**.
-- **Approval Request:** Staff cannot silently delete damaged stock or invent new items on their own. They submit a *Damage / Expiry*, *Adjustment*, or *New Item* request (with photo proof where required), and an Admin approves, rejects, or sends it back for edits on the Web Portal.
-
----
-
-## 2. How Every Part Works Together (System Architecture)
-
-```text
-+--------------------------+          HTTP / REST + Cookie          +---------------------------------+
-|   Admin Web Portal       | <------------------------------------> |   Backend API (Express + TS)    |
-|   http://localhost:5173  |     /api/v1/* + Refresh Cookie        |   http://<HOST>:4000/api/v1     |
-+--------------------------+                                        |   OpenAPI Validation + Auth     |
-                                                                    +----------------+----------------+
-+--------------------------+          HTTP / REST + JWT                              |
-|   Staff Mobile App       | <------------------------------------>                  | Prisma ORM
-|   (Android / iOS Phone)  |     /api/v1/* + Bearer Token                            v
-+--------------------------+                                        +---------------------------------+
-                                                                    |   PostgreSQL 16 Database        |
-                                                                    |   (Balances, Ledger, Users)     |
-                                                                    +---------------------------------+
-```
-
-### Core Technologies
-- **`backend/`:** Node.js `v24.18.0`, TypeScript `5.8`, Express `4`, Prisma `6`, PostgreSQL `16`, OpenAPI `3.0.3` request/response validator (`express-openapi-validator`), Argon2 password hashing, JWT access + HttpOnly refresh tokens, Multer image uploads.
-- **`admin-web/`:** React `19`, TypeScript `5.8`, Vite `6`, Tailwind CSS `4`, TanStack Query `5`, TanStack Table `8`, React Hook Form + Zod, Recharts.
-- **`staff-app/`:** Flutter `3.47.5` / Dart `3.13.4`, Riverpod `3`, GoRouter `18`, Dio `5`, Drift local SQLite cache & drafts, `mobile_scanner` barcode/QR scanner, `image_picker`, offline-bundled `Plus Jakarta Sans` & `JetBrains Mono` fonts.
-- **Contract (`docs/api/openapi.yaml`):** Shared API specification validated on both backend requests and frontend generated types (`admin-web/src/api/schema.d.ts`).
+### How Smart Inventory Solves It
+- **One Ledger, Never Overwritten:** Every stock change writes an **immutable movement row** (`+10`, `-5`, etc.) enforced at the PostgreSQL database level. Current stock must always equal the sum of all recorded movements.
+- **Role-Separated Workflow:**
+  - **Staff** work fast on mobile: scan a barcode, receive or issue stock, move items between shelf bins, transfer goods between warehouses, or snap a photo to request a write-off/new item.
+  - **Admins** control master data on desktop: create items (individually or via bulk CSV), print barcode labels, manage warehouses and staff permissions, review photo-backed requests (**Approve / Reject / Send Back**), resolve transfer mismatches, and export audit reports.
+- **Shared Personalization & Live Sync:** Theme preference (`Classic`, `Ocean`, `Teal`, `Lavender`, `Sand`, `Slate`, plus Light/Dark mode) is saved per user in the database so Web and Mobile stay in sync, and live notifications alert the right people within 30 seconds.
 
 ---
 
-## 3. What Is Included in Both Apps
+## 2. Roles, Permissions & Security Boundaries
+
+There are two core roles (**`ADMIN`** and **`STAFF`**), enhanced by granular per-user permission flags:
+
+| Capability | Admin (`ADMIN`) | Staff (`STAFF`) |
+|---|---|---|
+| **Login Portal** | Admin Web Portal (`admin-web`) *(and optional mobile access)* | Staff Mobile App (`staff-app`) *(blocked from Admin Web routes)* |
+| **Two-Factor Authentication (2FA)** | Optional TOTP / recovery-code 2FA setup & challenge on login | Standard login (`identifier + password`) + forced password change on first login |
+| **Locations Visible** | **All** active locations across the company | **Only** assigned locations (`UserLocation` mapping) |
+| **Cost & Valuation (`costPrice`, `stockValue`)** | Visible by default | **Hidden** by default (`viewCost: false` strips cost fields from API & CSV responses) |
+| **Create / Edit / Archive Items & Warehouses** | Full CRUD + Bulk CSV Import + Barcode Label Printing | View catalog & submit **New Item Requests** for Admin approval |
+| **Receive / Issue / Bin Move Stock** | Direct ledger entry + Reversal entry | Mobile workflow with 10-second Undo & negative-stock protection |
+| **Damage / Expiry / Stock Adjustments** | Direct adjustment or Approve/Reject/Send Back staff requests | Submit request with **mandatory photo proof** (above configurable threshold) |
+| **Transfers Between Locations** | Create, Approve (above threshold), Send, Receive, Resolve Mismatches | Send from assigned location, Receive incoming transfers, Flag Mismatches |
+| **User Management** | Create users, assign locations/permissions, force password reset, lock/deactivate, force logout | Manage own profile, theme preference, and password |
+
+---
+
+## 3. Plain-English Glossary of Inventory Concepts
+
+- **Location (`WH-MAIN`, `ST-A`):** A physical warehouse or retail store. Stock balances are isolated per location.
+- **Bin (`A-01-01`, `S-01-01`):** A specific aisle, rack, or shelf inside a location.
+- **SKU (Stock Keeping Unit):** The unique item identifier (for example `SKU-001` for *Cordless Drill 18V*). Duplicates are rejected (`409 DUPLICATE_SKU`).
+- **Barcode (`8901234567890`):** Scannable product code. Staff can scan continuously with the phone camera or enter it manually.
+- **Stock States (`On Hand`, `Available`, `Reserved`, `In-Transit`, `Damaged`):**
+  - *Available:* Ready to sell, issue, or transfer.
+  - *Reserved:* Held for a pending transfer or approval so it cannot be double-allocated.
+  - *In-Transit:* Sent from a source warehouse and awaiting physical receipt at the destination.
+  - *Damaged:* Quarantined stock awaiting write-off/disposal approval.
+- **Stock Movement (Ledger):** Permanent audit history (`OPENING`, `IN`, `OUT`, `ADJUSTMENT`, `TRANSFER_OUT`, `TRANSFER_IN`, `BIN_MOVE`, `REVERSAL`) recording who moved how much, when, and why.
+- **10-Second Undo (`staff-app`):** After tapping *Receive*, *Issue*, *Move Bin*, or *Transfer Send*, a 10-second countdown gives staff time to cancel accidental taps *before* the request leaves the phone.
+- **Idempotency (`Idempotency-Key`):** Prevents accidental double-submits on slow networks—if the same request key is sent twice, the server returns the original result instead of repeating the stock change.
+
+---
+
+## 4. Complete Feature & Screen Breakdown
 
 ### Admin Web Portal (`admin-web/`)
-All top-level screens available in the web sidebar:
-1. **Dashboard (`/`)** — Real-time overview metrics, low-stock highlights, and activity snapshots.
-2. **Inventory (`/inventory`)** — Full item catalog, SKU/barcode search, opening stock setup, reorder/min/max thresholds, and item creation/editing.
-3. **Movements (`/movements`)** — Audit trail ledger of every stock change (`OPENING`, `IN`, `OUT`, adjustments, transfers) plus admin stock operations.
-4. **Approvals (`/approvals`)** — Review staff **Damage/Expiry**, **Adjustment**, and **New Item** requests (including attached photos) and **Approve**, **Reject**, or **Send Back**.
-5. **Transfers (`/transfers`)** — Create, monitor, approve, or receive inter-location stock transfers.
-6. **Warehouses (`/warehouses`)** — Manage warehouses, stores, active status, negative-stock policy, and shelf bins.
-7. **Users (`/users`)** — Create Admin/Staff accounts, assign locations, set approval/cost permissions, reset passwords, or unlock/deactivate users.
-8. **Alerts (`/alerts`)** — System and low-stock notifications.
-9. **Reports (`/reports`)** — Inventory valuation, stock movement summaries, and CSV exports.
-10. **Settings (`/settings`)** — Organization settings and defaults.
+1. **Dashboard (`/`)** — Total stock value, active SKU count, stock health breakdown (Healthy / Low / Critical), pending approval queue count, 7-day timezone-aware movement chart, and low-stock table.
+2. **Global Search (`Cmd+K` / `Ctrl+K`)** — Instant command-palette lookup across items, SKUs, and barcodes from anywhere in the portal.
+3. **Inventory (`/inventory`)** — Searchable catalog with pagination, item create/edit/archive, opening stock, reorder/min/max rules, **Bulk CSV Import** (with live preview & row-level error reporting), and **Barcode Label Printing** (printable SVG label sheets).
+4. **Movements (`/movements`)** — Full stock ledger filterable by item, location, and movement type, plus admin direct stock adjustments and ledger-safe reversals.
+5. **Approvals (`/approvals`)** — Review staff **Damage / Expiry**, **Adjustment**, and **New Item** requests with uploaded photo inspection; **Approve** (with optional quantity override), **Reject** (comment required), or **Send Back** for correction.
+6. **Transfers (`/transfers`)** — Create, approve, track `IN_TRANSIT` shipments, confirm receipt, and resolve `MISMATCH` quantities (`ACCEPT` or `ADJUST_SOURCE`).
+7. **Warehouses (`/warehouses`)** — Create/edit warehouses and stores, toggle `allowNegative` stock rules, and manage shelf bins.
+8. **Users (`/users`)** — Create Admin/Staff accounts with strict inline validation, assign locations and permission flags, reset passwords, lock/deactivate accounts, and trigger force-logout.
+9. **Alerts (`/alerts`) + Header Notification Bell** — Real-time unread badge, dropdown list, mark-read, toast alerts for new arrivals, 30s + window-focus polling, and click-gated browser desktop notifications.
+10. **Reports (`/reports`)** — Download location-scoped CSV exports (`stock.csv`, `movements.csv`, `low-stock.csv`) respecting cost-masking permissions.
+11. **Settings (`/settings`)** — Organization thresholds (`photoRequiredAboveQty`, `transferApprovalQty`, reason codes), **Admin 2FA setup**, and **6-theme Color Picker** (`Classic`, `Ocean`, `Teal`, `Lavender`, `Sand`, `Slate`) + Dark/Light toggle synced to the user's account.
 
 ### Staff Mobile App (`staff-app/`)
-Bottom navigation bar (5 tabs) plus task workflows:
-- **Home (`/home`)** — Selected location summary, quick shortcuts, low-stock and alert visibility, recent activity.
-- **Tasks (`/tasks`)** — Pending transfers to receive, open requests needing attention, and quick operational entry points.
-- **Scan (`/scan`)** — Raised center scan button with live camera barcode/QR scanning, duplicate-read cooldown, flashlight/manual SKU fallback, and instant lookup.
-- **Inventory (`/inventory`)** — Searchable, category-filterable stock list for the active warehouse with slide-up **Item Sheet** actions (*Receive*, *Issue*, *Move Bin*, *Damage/Adjust*).
-- **Profile (`/profile`)** — User role & permissions, **Switch Location**, **My Requests** (resubmit/cancel), **Activity** log, **Alerts**, dark/light theme & haptics settings, and **Sign Out**.
+1. **Auth & Onboarding** — Login via email, 10-digit Indian mobile number (accepts `+91`, `0`, or bare 10 digits), or username; forced password change on temporary passwords; location selector scoped to assigned sites.
+2. **Floating Dock Navigation Bar** — Icons-only floating pill bar with macOS-style finger-drag magnification (`1.4x` active, `1.15x` neighbour), spring animation, tactile haptics, accessible `Semantics` & tooltips, and raised center **Scan** button.
+3. **Home (`/home`)** — Active location header, unread **Notification Bell** badge (30s + app-resume polling + live top in-app alert banner), quick shortcuts, low-stock visibility, and recent activity.
+4. **Tasks (`/tasks`)** — Pending incoming transfers to receive and open requests needing attention.
+5. **Scan (`/scan`)** — Camera barcode/QR scanner with **Continuous Scan Mode**, **Recently Scanned** history strip, flashlight toggle, duplicate-read cooldown, camera permission handling, and manual SKU lookup fallback (plus direct shortcut to *New Item Request* on 404).
+6. **Inventory (`/inventory`)** — Paginated, category-filterable, offline-cached stock list opening a slide-up **Item Sheet** with one-tap **Receive**, **Issue**, **Move Bin**, **Transfer Send**, and **Damage / Adjustment Request**.
+7. **Profile (`/profile`)** — Role & permission summary, **Switch Location**, **My Requests** (view status, **Resubmit** sent-back requests, **Cancel** pending ones), **My Activity**, **Alerts**, **6-theme Color Picker + Dark Mode**, haptics toggle, **Change Password**, and **Sign Out**.
 
 ---
 
-## 4. Technical Prerequisites & Toolchain Versions
+## 5. Built-in Business Rules, Safety Checks & Validations
+
+All critical validations are enforced on the **Backend (`backend/src/lib/validators.ts` & OpenAPI)** as the single source of truth, with matching inline error feedback in **Admin Web** and **Staff App**:
+
+### User & Auth Validation Rules
+- **Name:** Letters `A–Z`/`a–z` and single spaces only, trimmed, **2–50 characters**.
+- **Phone (Indian Mobile):** Automatically strips spaces, `+91`, or leading `0` before validation; must be **exactly 10 digits** starting with `6–9`; rejects all-same-digit numbers (e.g. `9999999999`); stored as the normalized 10-digit string.
+- **Email:** Valid format, normalized to **lowercase**, max **254 characters**.
+- **Password:** **8–64 characters** containing at least **1 uppercase letter, 1 lowercase letter, 1 digit, and 1 special character**.
+- **Assignments & Duplicates:** `role` and non-empty `locationIds` required; duplicate email or phone returns **`409 Conflict`** (`DUPLICATE_EMAIL` / `DUPLICATE_PHONE`) with clear field-level messages; unknown JSON keys are rejected (`additionalProperties: false`).
+
+### Stock & Form Integrity Rules
+- **Negative Stock Protection:** Locations with `allowNegative: false` block any issue/transfer/adjustment that would drop available stock below `0`.
+- **Self-Approval Block:** A user cannot approve their own submitted request.
+- **Mandatory Reasons & Photo Evidence:** Issuing stock with `OTHER` requires a reason note; damage/write-off/adjustment requests above `photoRequiredAboveQty` require an uploaded image (validated up to `4 MB`).
+- **Rate Limiting & Account Lockout:** Auth routes enforce rate limits and brute-force lockout protection; rotating HttpOnly refresh cookies (Web) and secure storage tokens (Mobile) handle session renewal safely.
+
+---
+
+## 6. System Architecture & Repository Structure
+
+```text
++--------------------------+        HTTP / REST + Cookie         +----------------------------------+
+|   Admin Web Portal       | <---------------------------------> |   Backend API (Express + TS)     |
+|   http://localhost:5173  |     /api/v1/* + Refresh Cookie      |   http://<HOST>:4000/api/v1      |
++--------------------------+                                     |   OpenAPI Validation + Auth      |
+                                                                 +-----------------+----------------+
++--------------------------+        HTTP / REST + JWT                              |
+|   Staff Mobile App       | <--------------------------------->                   | Prisma ORM
+|   (Android / iOS Phone)  |     /api/v1/* + Bearer Token                          v
++--------------------------+                                     +----------------------------------+
+                                                                 |   PostgreSQL 16 Database         |
+                                                                 |   (Balances, Ledger, Users, etc.)|
+                                                                 +----------------------------------+
+```
+
+### Repository Layout
+- `backend/` — Express + TypeScript API, Prisma schema & 6 migrations (`backend/prisma/`), Vitest suite, `scripts/e2e.ts`, and `prisma/status.ts`.
+- `admin-web/` — React 19 + Vite 6 + Tailwind CSS 4 + TanStack Query/Table + Recharts + Vitest/MSW test suite.
+- `staff-app/` — Flutter 3.47 + Riverpod 3 + GoRouter 18 + Dio 5 + Drift SQLite offline cache + `mobile_scanner` + offline-bundled `Plus Jakarta Sans` & `JetBrains Mono` fonts.
+- `docs/` — OpenAPI 3.0.3 contract ([docs/api/openapi.yaml](docs/api/openapi.yaml)), [VERSIONS.md](docs/VERSIONS.md), [FEATURES_and_WORKFLOW.md](docs/FEATURES_and_WORKFLOW.md), [FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md), and verification reports.
+- `start-all.sh` — One-command macOS/Linux startup script for Postgres, migrations, build, Backend, Admin Web, and Android ADB tunnel.
+
+---
+
+## 7. Technical Prerequisites & Toolchain Versions
 
 Recorded in [docs/VERSIONS.md](docs/VERSIONS.md) and enforced by CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)):
 
@@ -102,55 +164,61 @@ Recorded in [docs/VERSIONS.md](docs/VERSIONS.md) and enforced by CI ([.github/wo
 |---|---|---|
 | **Node.js** | `v24.18.0` (`.nvmrc` = `24`) | `backend/`, `admin-web/` |
 | **npm** | `11.16.0` | `backend/`, `admin-web/` |
-| **PostgreSQL** | `16` (Docker Compose or local install on port `5432`) | `backend/` |
-| **Flutter SDK** | `3.47.5` (`stable` channel, Dart `3.13.4`) | `staff-app/` |
-| **Android Platform Tools (`adb`)** | Required if installing/testing on a physical Android phone or emulator | `staff-app/` |
+| **PostgreSQL** | `16` (Homebrew/native service **or** Docker Compose on port `5432`) | `backend/` |
+| **Flutter SDK** | `3.47.5` (`stable`, Dart `3.13.4`) | `staff-app/` |
+| **Android Platform Tools (`adb`)** | Required for installing/debugging on Android phones or emulators | `staff-app/` |
 
-> **Important:** Make sure your laptop and your physical Android phone are connected to the **same Wi-Fi network**, and note your laptop's local LAN IP address:
-> - **macOS:** `ipconfig getifaddr en0` (example: `192.168.1.14`)
-> - **Windows:** `ipconfig` → look for `IPv4 Address` under Wireless LAN adapter Wi-Fi
+> **Wi-Fi Testing Note:** For a physical phone on the same Wi-Fi network, check your computer's LAN IP:
+> - **macOS:** `ipconfig getifaddr en0` (e.g. `192.168.1.14`)
+> - **Windows:** `ipconfig` → `IPv4 Address` under Wi-Fi adapter
 > - **Linux:** `hostname -I`
 
 ---
 
-## 5. Step-by-Step Build & Run Guide (Full Local Stack)
+## 8. Quick Start (`./start-all.sh`) & Manual Step-by-Step Build Guide
 
-> Follow steps **5.1 → 5.4** in order. Every `.env` and `env.json` file is gitignored—never commit secrets or local IPs.
-
-### 5.1 Start & Prepare PostgreSQL (`:5432`)
-
-**Option A — Using Docker (Recommended):**
+### Option 1 — One-Command Startup (macOS / Linux)
+Once `backend/.env` and `admin-web/.env` exist (see manual steps below), start PostgreSQL, run migrations, seed if empty, build & launch Backend (`:4000`), start Admin Web (`:5173`), and configure `adb reverse` automatically:
 ```bash
-docker compose up -d
-```
-This runs `postgres:16` with user `inventory`, password `inventory`, and database `inventory` on port `5432`.
-
-**Option B — Local PostgreSQL 16 (No Docker):**
-Ensure PostgreSQL 16 is running on `localhost:5432` and create the `inventory` role plus both databases (one for runtime, one isolated database for automated tests):
-```sql
-CREATE ROLE inventory WITH LOGIN PASSWORD 'inventory';
-CREATE DATABASE inventory OWNER inventory;
-CREATE DATABASE inventory_test OWNER inventory;
+./start-all.sh           # Normal start (seeds automatically only if DB has 0 users)
+./start-all.sh --seed    # Force run seed script
+./start-all.sh --reset   # Reset database, re-run all migrations & seed cleanly
 ```
 
 ---
 
-### 5.2 Build, Migrate, Seed & Start the Backend (`:4000`)
+### Option 2 — Manual Step-by-Step Build & Run
 
-1. Create `backend/.env` (copy from `backend/.env.example` and adjust `PUBLIC_URL`):
+> **Security rule:** `.env` and `env.json` files are gitignored—never commit secrets or local IPs.
+
+#### 8.1 Start & Prepare PostgreSQL (`:5432`)
+Choose **either** Docker Compose **or** local PostgreSQL 16 (never run both on port `5432` at the same time):
+
+- **Docker Compose:**
+  ```bash
+  docker compose up -d
+  ```
+- **Local PostgreSQL 16 (e.g. Homebrew `postgresql@16`):**
+  ```sql
+  CREATE ROLE inventory WITH LOGIN PASSWORD 'inventory';
+  CREATE DATABASE inventory OWNER inventory;
+  CREATE DATABASE inventory_test OWNER inventory;
+  ```
+
+#### 8.2 Build, Migrate, Seed & Start Backend (`:4000`)
+1. Create `backend/.env` (from `backend/.env.example`):
    ```dotenv
    DATABASE_URL=postgresql://inventory:inventory@localhost:5432/inventory
    JWT_SECRET=replace-with-a-long-random-secret
    PORT=4000
    CORS_ORIGIN=http://localhost:5173
    UPLOAD_DIR=uploads
-   # Use http://localhost:4000 for web-only, http://10.0.2.2:4000 for Android emulator,
-   # or http://<YOUR-LAN-IP>:4000 (e.g. http://192.168.1.14:4000) so the phone can load uploaded photos:
+   # Use http://localhost:4000 (web only), http://127.0.0.1:4000 (USB adb reverse),
+   # http://10.0.2.2:4000 (Android emulator), or http://<YOUR-LAN-IP>:4000 (Wi-Fi phone)
    PUBLIC_URL=http://<YOUR-LAN-IP>:4000
    COMPANY_TIMEZONE=UTC
    ```
-
-2. Install dependencies, apply database migrations, load initial seed data, build TypeScript, and start the server:
+2. Install, migrate, seed, build, and start:
    ```bash
    cd backend
    npm ci
@@ -159,229 +227,174 @@ CREATE DATABASE inventory_test OWNER inventory;
    npm run build
    node dist/server.js
    ```
-   *(For hot-reload development instead of `npm run build && node dist/server.js`, run `npm run dev`.)*
-
-3. **Verify backend health:**
+   *(Use `npm run dev` for hot-reload development.)*
+3. Verify health:
    ```bash
-   curl -sS http://localhost:4000/api/v1/health
+   curl -sS http://127.0.0.1:4000/api/v1/health
    # Expected: {"data":{"status":"ok"}}
    ```
 
----
-
-### 5.3 Build & Start Admin Web (`http://localhost:5173`)
-
-1. Create `admin-web/.env` (**note the `/api/v1` suffix**):
+#### 8.3 Build & Start Admin Web (`http://localhost:5173`)
+1. Create `admin-web/.env` (**include `/api/v1`**):
    ```dotenv
    VITE_API_URL=http://localhost:4000/api/v1
    ```
-
-2. Install dependencies, verify production build, and start the dev server:
+2. Install, verify production build, and run:
    ```bash
    cd admin-web
    npm ci
    npm run build
    npm run dev
    ```
+3. Open **`http://localhost:5173`** in Chrome.
 
-3. Open **`http://localhost:5173`** in your desktop browser (Chrome recommended).
-
----
-
-### 5.4 Build, Install & Run Staff Mobile App (`staff-app/`)
-
-1. Create `staff-app/env.json` (**note the `/api/v1` suffix**):
-   - **Physical Android phone on same Wi-Fi:**
+#### 8.4 Build, Install & Run Staff Mobile App (`staff-app/`)
+1. Create `staff-app/env.json` (**include `/api/v1`**):
+   - **Physical Phone over Wi-Fi:**
      ```json
      {
        "API_URL": "http://<YOUR-LAN-IP>:4000/api/v1"
      }
      ```
-     *(Example: `"http://192.168.1.14:4000/api/v1"`)*
+   - **Physical Phone over USB (`adb reverse tcp:4000 tcp:4000`):**
+     ```json
+     {
+       "API_URL": "http://127.0.0.1:4000/api/v1"
+     }
+     ```
    - **Android Emulator:**
      ```json
      {
        "API_URL": "http://10.0.2.2:4000/api/v1"
      }
      ```
-
-2. Verify your phone can reach the backend before building the app:
+2. Check phone connectivity before building:
    ```bash
    adb devices
    adb shell "curl -sS http://<YOUR-LAN-IP>:4000/api/v1/health"
    # Expected: {"data":{"status":"ok"}}
    ```
-   *(If this times out on Wi-Fi, allow incoming TCP port `4000` in your macOS/Windows firewall or confirm both devices are on the same network without AP isolation.)*
-
-3. Install Flutter packages, generate Drift database code, and build + install the APK:
+3. Generate Drift database code and build/install the APK:
    ```bash
    cd staff-app
    flutter pub get
    dart run build_runner build --delete-conflicting-outputs
-   ```
-   - **Debug build (fast iteration):**
-     ```bash
-     flutter build apk --debug --dart-define-from-file=env.json
-     adb install -r build/app/outputs/flutter-apk/app-debug.apk
-     ```
-   - **Profile build (recommended for testing real UI smoothness & scroll FPS):**
-     ```bash
-     flutter build apk --profile --dart-define-from-file=env.json
-     adb install -r build/app/outputs/flutter-apk/app-profile.apk
-     ```
-   - **Launch directly:**
-     ```bash
-     flutter run --profile --dart-define-from-file=env.json
-     ```
 
-> **Android Cleartext HTTP Security Note:** Both `debug` and `profile` Android manifests allow local HTTP LAN calls (`http://192.168.x.x:4000`) for testing, while `release` builds strictly require `https://`.
+   # Profile APK (recommended for 60fps UI/UX testing on device):
+   flutter build apk --profile --dart-define-from-file=env.json
+   adb install -r build/app/outputs/flutter-apk/app-profile.apk
+
+   # Or debug APK for active code iteration:
+   flutter build apk --debug --dart-define-from-file=env.json
+   adb install -r build/app/outputs/flutter-apk/app-debug.apk
+   ```
+
+> **Cleartext HTTP Note:** `debug` and `profile` Android builds allow local HTTP LAN traffic for development/testing, whereas `release` builds require HTTPS.
 
 ---
 
-## 6. Seeded Test Accounts & Sample Data
+## 9. Seeded Demo Accounts & Sample Data
 
 Running `npm run db:seed` loads deterministic data from [backend/prisma/seed.ts](backend/prisma/seed.ts):
 
-### Default Login Credentials
-| Role | Email | Phone | Password | Assigned Locations |
-|---|---|---|---|---|
-| **Admin** (`Pranjal Shah`) | `admin@smartinventory.local` | `+919800000001` | `Admin@1234` | Full access (all locations, approvals, costs, user admin) |
-| **Staff** (`Sanyam Gehlot`) | `staff@smartinventory.local` | `+919876543210` | `Staff@1234` | `WH-MAIN` (Main Warehouse only, `approvalLimitQty: 5`, `viewCost: false`) |
+### Default Accounts
+| Role | Name | Email | Phone | Password | Assigned Access |
+|---|---|---|---|---|---|
+| **Admin** | `Pranjal Shah` | `admin@smartinventory.local` | `9800000001` *(or `+919800000001`)* | `Admin@1234` | Full company access (`WH-MAIN` + `ST-A`, approvals, costs, user admin) |
+| **Staff** | `Sanyam Gehlot` | `staff@smartinventory.local` | `9876543210` *(or `+919876543210`)* | `Staff@1234` | `WH-MAIN` only (`approvalLimitQty: 5`, `viewCost: false`) |
 
-### Seeded Locations & Bins
-- **Main Warehouse (`WH-MAIN`)** — Type: `WAREHOUSE`, `allowNegative: false`, Bins: `A-01-01`, `A-01-02`
-- **Store A (`ST-A`)** — Type: `STORE`, `allowNegative: false`, Bin: `S-01-01`
-
-### Sample Catalog Items (20 Seeded Items: `SKU-001` to `SKU-020`)
-- `SKU-001` — *Cordless Drill 18V* (Barcode `8901234567890`, Opening Qty `25`, Reorder `10`)
-- `SKU-002` — *Safety Helmet* (Barcode `8901234567891`, Opening Qty `3`, **already Low Stock** `< 10`)
-- `SKU-003` — *Insulated Copper Cable 10m* (Barcode `8901234567892`, Opening Qty `2`, **already Low Stock** `< 10`)
+### Seeded Locations, Bins & Items
+- **Locations:** `Main Warehouse (WH-MAIN)` (Bins `A-01-01`, `A-01-02`) and `Store A (ST-A)` (Bin `S-01-01`), both with `allowNegative: false`.
+- **20 Catalog Items (`SKU-001` – `SKU-020`):** Includes healthy stock (`SKU-001` *Cordless Drill 18V*, Qty `25`) and pre-seeded low-stock items (`SKU-002` *Safety Helmet*, Qty `3`; `SKU-003` *Insulated Copper Cable 10m*, Qty `2`).
 
 ---
 
-## 7. Step-by-Step Simultaneous Testing Guide (Web + Phone + Backend Validations)
+## 10. Simultaneous End-to-End Testing Guide (Web + Phone + Database)
 
-Open **`http://localhost:5173`** on your computer and **`staff-app`** on your phone side-by-side. Follow this end-to-end checklist in order to prove both UIs, backend business rules, and PostgreSQL integrity work together.
+Open **`http://localhost:5173`** in Chrome and **`staff-app`** on your phone side-by-side:
 
-### Test 1 — Login, Browser Reload & Security Boundaries
-1. **Admin Web:** Sign in with `admin@smartinventory.local` / `Admin@1234`, then press **`Cmd+R` / `F5`** to reload the browser.
-   - **Pass Criteria:** You remain logged in (verified HttpOnly refresh cookie).
-2. **Staff App:** Sign in with `staff@smartinventory.local` / `Staff@1234`.
-   - **Pass Criteria:** Only **Main Warehouse (`WH-MAIN`)** appears in location selection; **Store A (`ST-A`)** is restricted by backend permissions.
-3. **Forced Password Change (Web → App):**
-   - On **Web → Users → Add User**, create a new `STAFF` account (e.g. `staff2@smartinventory.local`), assign `WH-MAIN`, and set a temporary password.
-   - On **Phone**, sign out (**Profile → Sign Out**) and sign in as `staff2@smartinventory.local`.
-   - **Pass Criteria:** Backend enforces `403 PASSWORD_CHANGE_REQUIRED` until a new password is saved; weak passwords are rejected.
-4. **Offline Token Preservation:**
-   - Enable Airplane Mode on the phone, close & reopen `staff-app`, then turn Wi-Fi back on.
-   - **Pass Criteria:** The app displays an offline banner without erasing your login session.
-
----
-
-### Test 2 — Item Creation, Opening Stock & Duplicate SKU Validation (Web → App)
-1. **Web → Inventory → Add Item:**
-   - SKU: `SKU-TEST-100`
-   - Barcode: `8909999000100`
-   - Name: `Test Safety Valve`
-   - Location: **Main Warehouse (`WH-MAIN`)**, Opening Quantity: `15`
-   - Save.
-2. **Duplicate SKU Validation:**
-   - Click **Add Item** again and try creating another item with SKU `SKU-TEST-100`.
-   - **Pass Criteria:** Backend rejects with `409 DUPLICATE_SKU`; only one `SKU-TEST-100` exists.
-3. **Verify on Phone:**
-   - Open **Inventory** and pull down to refresh -> search `SKU-TEST-100` -> confirm count is **`15`**.
-   - Open **Scan** -> tap manual SKU entry -> verify keyboard does not get covered by the bottom bar -> look up `SKU-TEST-100` (or scan printed barcode `8909999000100`).
-
----
-
-### Test 3 — Stock Receive, 10s Undo, Issue & Negative-Stock Lock (App → Web)
-1. **Receive Stock (`+10`) + Test 10s Undo:**
-   - On **Phone**, open `SKU-TEST-100` → **Receive**, enter `10`, tap Submit, then tap **Undo** within 10 seconds -> confirm balance remains `15`.
-   - Submit **Receive `10`** again and let the 10s timer complete.
-   - **Pass Criteria:** Balance becomes **`25`**.
-2. **Issue Stock (`-5`):**
-   - Open `SKU-TEST-100` → **Issue**, submit quantity `5`, wait for commit.
-   - **Pass Criteria:** Balance becomes **`20`**.
-3. **Negative Stock Validation (`allowNegative: false`):**
-   - Try to **Issue `999`** on `SKU-TEST-100`.
-   - **Pass Criteria:** Backend blocks the operation (insufficient stock error) and balance stays **`20`**.
-4. **Cross-Check on Web:**
-   - Open **Web → Inventory** and **Web → Movements**.
-   - **Pass Criteria:** `SKU-TEST-100` shows **`20`** and ledger rows show `OPENING (+15)`, `IN (+10)`, and `OUT (-5)`.
+1. **Auth, Session Reload & Scoped Permissions:**
+   - Log into **Admin Web** (`admin@smartinventory.local` / `Admin@1234`) and press `Cmd+R` / `F5` → session stays logged in via HttpOnly refresh cookie.
+   - Log into **Staff App** using phone `9876543210` / `Staff@1234` → only `WH-MAIN` appears (`ST-A` is hidden).
+2. **User Validation & Theme Sync:**
+   - On **Web → Users → Add User**, verify invalid names (`123`), invalid phone (`1234567890`), weak password, or duplicate email/phone show inline validation / `409` errors.
+   - Change theme in **Web → Settings** (e.g. `Ocean`), then refresh **Phone → Profile** → user theme stays synchronized.
+3. **Item Creation, CSV Import & Barcode Scan (Web → Phone):**
+   - Create `SKU-TEST-100` (Barcode `8909999000100`, Opening Qty `15` at `WH-MAIN`) on Web (or test **CSV Import** & **Print Barcode Label**).
+   - Pull-to-refresh **Phone → Inventory** or use **Scan** (camera or manual entry) → verify count is **`15`**.
+4. **Receive, 10s Undo, Issue & Negative Stock Lock (Phone → Web):**
+   - Tap **Receive `10`**, tap **Undo** during the 10-second countdown → balance remains `15`.
+   - Submit **Receive `10`** again and let countdown complete → balance becomes **`25`**.
+   - Tap **Issue `5`** → balance becomes **`20`**. Try **Issue `999`** → backend blocks negative stock.
+   - Verify **Web → Movements** shows `OPENING (+15)`, `IN (+10)`, and `OUT (-5)`.
+5. **Photo Request, Send Back, Approve & Live Notifications (Phone → Web → Phone):**
+   - Submit a **Damage / Expiry** request for Qty `2` on Phone with a photo attached.
+   - Within 30 seconds, check the **Web Header Notification Bell** for the unread alert; open **Approvals**, verify the photo loads, test **Send Back** → resubmit on Phone → click **Approve** on Web.
+   - Within 30 seconds (or on app resume), verify the Phone shows the live **top in-app banner** and unread Home badge, and `SKU-TEST-100` drops to **`18`**.
+6. **Bin Move & Inter-Location Transfer:**
+   - Move `5` units between `A-01-01` and `A-01-02` (location total stays `18`).
+   - Send `4` units from `WH-MAIN` → `ST-A`, receive at `ST-A` on Web → `WH-MAIN` = `14`, `ST-A` = `4` (`18` total).
+7. **Database Ledger Reconciliation Check:**
+   ```bash
+   psql postgresql://inventory:inventory@localhost:5432/inventory -c "
+   SELECT i.sku, l.code AS location, sb.quantity AS balance,
+          COALESCE(SUM(sm.\"qtyDelta\"), 0) AS ledger_sum,
+          (sb.quantity - COALESCE(SUM(sm.\"qtyDelta\"), 0)) AS diff
+   FROM stock_balances sb
+   JOIN items i ON i.id = sb.\"itemId\"
+   JOIN locations l ON l.id = sb.\"locationId\"
+   LEFT JOIN stock_movements sm ON sm.\"itemId\" = sb.\"itemId\" AND sm.\"locationId\" = sb.\"locationId\"
+   GROUP BY i.sku, l.code, sb.quantity
+   HAVING sb.quantity <> COALESCE(SUM(sm.\"qtyDelta\"), 0);
+   "
+   # Expected: (0 rows)
+   ```
 
 ---
 
-### Test 4 — Photo Upload, Approval Request, Send Back & Approve (App → Web → App)
-1. **Photo Requirement Validation:**
-   - On **Phone → Profile / Tasks / Item Sheet → Damage / Expiry Request**, select `SKU-TEST-100`, enter damaged quantity `2`, leave photo empty, and try to submit.
-   - **Pass Criteria:** App validation blocks submission until a photo is attached.
-2. **Submit with Photo:**
-   - Attach a camera/gallery photo and submit Damage Qty `2`.
-   - **Pass Criteria:** Appears in **Profile → My Requests** as **`PENDING`** (`WH-MAIN` stock stays `20` until approved).
-3. **Send Back & Resubmit Flow:**
-   - On **Web → Approvals**, open the request, confirm the uploaded photo loads cleanly (tests `PUBLIC_URL`), click **Send Back** with a reason.
-   - On **Phone → Profile → My Requests**, open the returned request → **Resubmit**, adjust note, and submit again.
-4. **Approve on Web:**
-   - Back on **Web → Approvals**, open the resubmitted request and click **Approve**.
-   - **Pass Criteria:** Status turns **`APPROVED`** and `SKU-TEST-100` drops from `20` to **`18`**.
-5. **Confirm Sync on Phone:**
-   - Pull to refresh **My Requests**, **Alerts** (tap unread alert to mark read), and **Inventory** -> `SKU-TEST-100` now displays **`18`**.
+## 11. Database Visibility, Viewer Setup & Team Sync
 
----
-
-### Test 5 — Bin Move & Inter-Location Transfer (Phone ↔ Web)
-1. **Bin Move:**
-   - On **Phone**, open `SKU-TEST-100` → **Move Bin**, move `5` units from `A-01-01` to `A-01-02`.
-   - **Pass Criteria:** Location total stays `18`; bin breakdown updates.
-2. **Inter-Location Transfer (`WH-MAIN` → `ST-A`):**
-   - On **Phone** (or **Web → Transfers**), send Qty `4` of `SKU-TEST-100` from **Main Warehouse (`WH-MAIN`)** to **Store A (`ST-A`)**.
-   - On **Web → Transfers** (or in the app signed in as Admin on `ST-A`), receive/complete the transfer at `ST-A`.
-   - **Pass Criteria:** `WH-MAIN` drops from `18` to **`14`**, and `ST-A` gains **`4`** (`14 + 4 = 18` total company stock preserved).
-
----
-
-### Test 6 — Verify Database Ledger Reconciliation (Zero Balance Drift)
-Run this SQL query against PostgreSQL after finishing manual testing. Every single balance row must equal the exact sum of its movement ledger entries:
-
+### Inspect Database Connection, Migrations & Row Counts
 ```bash
-psql postgresql://inventory:inventory@localhost:5432/inventory -c "
-SELECT i.sku, l.code AS location, sb.quantity AS balance,
-       COALESCE(SUM(sm.\"qtyDelta\"), 0) AS ledger_sum,
-       (sb.quantity - COALESCE(SUM(sm.\"qtyDelta\"), 0)) AS diff
-FROM stock_balances sb
-JOIN items i ON i.id = sb.\"itemId\"
-JOIN locations l ON l.id = sb.\"locationId\"
-LEFT JOIN stock_movements sm ON sm.\"itemId\" = sb.\"itemId\" AND sm.\"locationId\" = sb.\"locationId\"
-GROUP BY i.sku, l.code, sb.quantity
-HAVING sb.quantity <> COALESCE(SUM(sm.\"qtyDelta\"), 0);
-"
+cd backend
+npm run db:status
 ```
-**Pass Criteria:** Query returns **`(0 rows)`**.
+This prints the masked `DATABASE_URL` (`host`, `port`, `database`), PostgreSQL server version, local vs. applied Prisma migrations, and live row counts across all tables (`users`, `locations`, `bins`, `items`, `stock_balances`, `stock_movements`, `requests`, `transfers`, `notifications`, `audit_logs`).
+
+### Visual Database Viewers
+- **Prisma Studio (built-in):**
+  ```bash
+  cd backend
+  npm run db:studio
+  # Opens at http://localhost:5555
+  ```
+- **TablePlus / DBeaver / pgAdmin:**
+  - **Host:** `localhost` | **Port:** `5432` | **Database:** `inventory` | **User:** `inventory` | **Password:** value from `backend/.env` (default `inventory`)
+
+### Important: Each Machine Has Its Own Local Database
+`git pull` syncs **source code and Prisma migration files**, **not** live PostgreSQL data rows. Whenever a teammate pulls new commits:
+```bash
+git pull
+cd backend
+npx prisma migrate deploy
+npm run db:seed   # optional, only for fresh/empty local databases
+```
 
 ---
 
-## 8. Automated Quality Checks & End-to-End Verification
+## 12. Automated Quality Checks & CI Verification
 
-Run all local CI and integration checks cleanly across all three workspaces:
+Run the full test and build suites locally:
 
 ### Backend (`backend/`)
-> Always run backend tests against the separate `inventory_test` database so local runtime data in `inventory` is untouched.
 ```bash
 cd backend
 npm run lint
 npm run typecheck
-DATABASE_URL="postgresql://inventory:inventory@localhost:5432/inventory_test" \
-JWT_SECRET="ci-test-secret" \
-NODE_ENV="test" \
-npm test
+npm test        # Uses isolated inventory_test DB configured in test setup
 npm run build
 ```
-
-With the real backend running on port `4000` and `inventory` migrated/seeded, run the automated live cross-app E2E suite (covers auth, stock operations, idempotency, photo uploads, approvals, transfers, and full DB balance-vs-ledger reconciliation):
-```bash
-cd backend
-npx tsx scripts/e2e.ts
-```
+*(With live backend running on `:4000`, run `npx tsx scripts/e2e.ts` for full API-to-PostgreSQL E2E verification.)*
 
 ### Admin Web (`admin-web/`)
 ```bash
@@ -402,66 +415,37 @@ flutter test
 
 ---
 
-## 9. Database Visibility, Viewer Setup & Team Sync
-
-### Check Which PostgreSQL Instance & Migration Status Is Active
-Run from `backend/`:
-```bash
-cd backend
-npm run db:status
-```
-This prints the masked `DATABASE_URL` (`host`, `port`, `database`), the connected PostgreSQL server version, local vs. applied Prisma migrations, and live row counts for every core table.
-
-> **Avoid duplicate PostgreSQL servers on port `5432`:** Use **either** local Homebrew PostgreSQL (`brew services start postgresql@16`) **or** Docker Compose (`docker compose up -d`), not both simultaneously on port `5432`.
-
-### Connect with Prisma Studio or TablePlus
-- **Prisma Studio (built-in browser viewer):**
-  ```bash
-  cd backend
-  npm run db:studio
-  ```
-  Opens at `http://localhost:5555` with browse/filter access to every table (`users`, `items`, `stock_balances`, `stock_movements`, `notifications`, etc.).
-- **TablePlus / pgAdmin / DBeaver:**
-  - **Host:** `localhost`
-  - **Port:** `5432`
-  - **Database:** `inventory`
-  - **User:** `inventory`
-  - **Password:** value from your local `backend/.env` (default local dev setup uses `inventory`)
-
-### Important: Each Machine Has Its Own Local Database
-`git pull` syncs **source code and Prisma migration files**, **not** live PostgreSQL rows. Each developer laptop runs its own isolated local database:
-1. Pull latest code & schema changes:
-   ```bash
-   git pull
-   ```
-2. Apply any new migrations and regenerate Prisma Client:
-   ```bash
-   cd backend
-   npx prisma migrate deploy
-   ```
-3. *(Optional, for fresh/empty local DBs)* Load sample catalog & demo accounts:
-   ```bash
-   npm run db:seed
-   ```
-
----
-
-## 10. Troubleshooting Common Setup Issues
+## 13. Troubleshooting Common Issues
 
 | Symptom | Likely Cause | Fix |
 |---|---|---|
-| Phone login hangs or shows `NETWORK_ERROR` | Wrong IP in `staff-app/env.json`, missing `/api/v1`, firewall blocking port `4000`, or release APK over HTTP | Confirm `staff-app/env.json` uses `http://<LAN-IP>:4000/api/v1`, verify `adb shell curl http://<LAN-IP>:4000/api/v1/health`, and use `--debug` or `--profile` locally |
-| Photos uploaded from phone show broken image on Web | `backend/.env` has wrong `PUBLIC_URL` or uploads directory not writable | Set `PUBLIC_URL=http://<YOUR-LAN-IP>:4000` (or `http://localhost:4000` for web-only testing) and restart backend |
-| Admin Web reloads and logs you out | `CORS_ORIGIN` mismatch or missing `/api/v1` in `VITE_API_URL` | Set `CORS_ORIGIN=http://localhost:5173` in `backend/.env` and `VITE_API_URL=http://localhost:4000/api/v1` in `admin-web/.env` |
-| `prisma migrate deploy` / seed fails | PostgreSQL 16 not running on `:5432` or missing `inventory` user/DB | Start `docker compose up -d` or create `inventory` user & DB locally |
-| `admin-web` build complains about API types after contract edit | `src/api/schema.d.ts` out of sync with `docs/api/openapi.yaml` | Run `cd admin-web && npm run api:types` |
+| Phone shows `NETWORK_ERROR` | Wrong LAN IP in `env.json`, missing `/api/v1`, firewall blocking `:4000`, or release APK over HTTP | Verify `staff-app/env.json` ends with `/api/v1`, test `adb shell curl http://<LAN-IP>:4000/api/v1/health`, and use `--debug` or `--profile` locally |
+| Photos uploaded from phone are broken on Web | Wrong `PUBLIC_URL` in `backend/.env` | Set `PUBLIC_URL=http://<YOUR-LAN-IP>:4000` (or `http://127.0.0.1:4000` over USB ADB) and restart backend |
+| Admin Web logs out on page refresh | `CORS_ORIGIN` or `VITE_API_URL` mismatch | Match `CORS_ORIGIN=http://localhost:5173` in `backend/.env` and `VITE_API_URL=http://localhost:4000/api/v1` in `admin-web/.env` |
+| `migrate deploy` / `db:seed` fails | PostgreSQL 16 not running on `:5432` or duplicate Postgres instances | Start either Docker (`docker compose up -d`) or local Postgres (`brew services start postgresql@16`), not both |
+| TypeScript error after changing OpenAPI spec | `admin-web/src/api/schema.d.ts` out of sync | Run `cd admin-web && npm run api:types` |
+| Notifications work while app is open, not when terminated | Firebase Cloud Messaging (FCM) is not configured | Phase 1 uses 30s + resume polling; add `google-services.json` / `GoogleService-Info.plist` + Firebase Admin credentials to enable closed-app push |
 
 ---
 
-## 11. Known Phase 1 Scope Limits
+## 14. Implemented Scope vs. Future Roadmap (Phases 2–4)
 
-- **Out of Phase 1 scope (planned Phases 2–4):** Purchase Orders / GRN receiving, Sales Order pick/pack/dispatch, blind cycle counting, supplier/customer returns, batch/serial/expiry lot enforcement, 2FA, background offline sync queue (Drafts + cache work offline, submissions require connectivity), push notifications (alerts poll in Phase 1), and AI demand forecasting.
-- **Production Transport Security:** Release mobile builds disallow cleartext HTTP; deploy behind HTTPS before distributing production APKs/IPAs.
+- **Implemented Now (Phase 1 + Enhancements):**
+  - Multi-location inventory & immutable PostgreSQL stock ledger
+  - Admin Web Portal & Staff Mobile App (Android/iOS)
+  - Role-based + location-scoped permissions & cost masking
+  - Bulk CSV item import, printable SVG barcode labels, Global Search (`Cmd/Ctrl+K`)
+  - Continuous barcode scan mode & recent scans history
+  - Admin Two-Factor Authentication (2FA)
+  - Synchronized 6-theme Color Picker + Light/Dark mode
+  - Real-time polled notifications (Web bell + toasts + click-gated browser alerts; Mobile badge + top banner + resume poll)
+  - Strict backend + inline frontend validations & `db:status` / `db:studio` tooling
+- **Planned Future Phases (Phases 2–4):**
+  - Purchase Orders / RFQ / GRN receiving & supplier portal
+  - Sales Order picking, packing, dispatch & customer/supplier returns
+  - Blind cycle counting, batch/serial/expiry lot enforcement & FIFO costing
+  - Closed-app FCM push notifications & offline background mutation sync queue
+  - AI demand forecasting & smart reorder automation
 
 ---
 
@@ -470,5 +454,7 @@ This prints the masked `DATABASE_URL` (`host`, `port`, `database`), the connecte
 - [Toolchain Versions](docs/VERSIONS.md)
 - [Features & Workflows](docs/FEATURES_and_WORKFLOW.md)
 - [Feature Matrix](docs/FEATURE_MATRIX.md)
+- [Project Setup & Contract](docs/team/00_PROJECT_SETUP_AND_CONTRACT.md)
+- [Device Fix & Performance Log](docs/FIX_LOG.md)
 - [Deep-Test Bug Report](docs/BUG_REPORT.md)
 - [Final Merge & Verification Report](docs/FINAL_REPORT.md)
