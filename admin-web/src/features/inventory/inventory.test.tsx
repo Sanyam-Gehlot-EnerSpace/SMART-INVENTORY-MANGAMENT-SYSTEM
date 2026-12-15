@@ -1,7 +1,35 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '../../app/providers';
+import { AuthContext, type AuthContextValue } from '../auth/auth-context';
 import { InventoryPage } from './InventoryPage';
+
+const ADMIN_CONTEXT: AuthContextValue = {
+  user: {
+    id: 'u-1',
+    name: 'Admin',
+    email: 'admin@smartinventory.local',
+    role: 'ADMIN',
+    status: 'ACTIVE',
+    mustChangePassword: false,
+    twoFactorEnabled: false,
+    permissions: {
+      viewCost: true,
+      editItems: true,
+      createTransfers: true,
+      exportData: true,
+      printLabels: true,
+      approveSmallAdjustments: true,
+      approvalLimitQty: 100,
+    },
+    locationIds: [],
+  },
+  status: 'authenticated',
+  mustChangePassword: false,
+  login: vi.fn(),
+  changePassword: vi.fn(),
+  logout: vi.fn(),
+};
 
 describe('InventoryPage', () => {
   const fetchMock = vi.fn<typeof fetch>();
@@ -109,5 +137,126 @@ describe('InventoryPage', () => {
     fireEvent.click(itemCell);
     expect(await screen.findByText('Total On-Hand')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Stock by Location' })).toBeInTheDocument();
+  });
+
+  it('previews CSV row errors and commits valid CSV import', async () => {
+    let previewCount = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/items/import/preview')) {
+        previewCount += 1;
+        if (previewCount === 1) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                totalRows: 2,
+                validCount: 1,
+                errorCount: 1,
+                validRows: [
+                  {
+                    row: 2,
+                    sku: 'SKU-101',
+                    name: 'Helmet',
+                    categoryId: '44444444-4444-4444-8444-444444444441',
+                    categoryName: 'Safety',
+                    unitId: '66666666-6666-4666-8666-666666666661',
+                    unitSymbol: 'pcs',
+                    sellingPrice: '29.99',
+                  },
+                ],
+                errors: [
+                  {
+                    row: 3,
+                    sku: 'SKU-102',
+                    field: 'category',
+                    message: 'Unknown category "BadCat"',
+                  },
+                ],
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            data: {
+              totalRows: 1,
+              validCount: 1,
+              errorCount: 0,
+              validRows: [
+                {
+                  row: 2,
+                  sku: 'SKU-101',
+                  name: 'Helmet',
+                  categoryId: '44444444-4444-4444-8444-444444444441',
+                  categoryName: 'Safety',
+                  unitId: '66666666-6666-4666-8666-666666666661',
+                  unitSymbol: 'pcs',
+                  sellingPrice: '29.99',
+                },
+              ],
+              errors: [],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/items/import') && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            data: {
+              createdCount: 1,
+              items: [
+                {
+                  id: '77777777-7777-4777-8777-777777777799',
+                  sku: 'SKU-101',
+                  name: 'Helmet',
+                  categoryId: '44444444-4444-4444-8444-444444444441',
+                  unitId: '66666666-6666-4666-8666-666666666661',
+                  sellingPrice: '29.99',
+                  archived: false,
+                },
+              ],
+            },
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ data: [], meta: { page: 1, limit: 100, total: 0 } }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    render(
+      <AppProviders skipInitialRefresh>
+        <AuthContext.Provider value={ADMIN_CONTEXT}>
+          <InventoryPage />
+        </AuthContext.Provider>
+      </AppProviders>,
+    );
+
+    const importBtn = await screen.findByRole('button', { name: /Import CSV/i });
+    fireEvent.click(importBtn);
+
+    const textarea = await screen.findByLabelText(/CSV Content/i);
+    fireEvent.change(textarea, {
+      target: { value: 'sku,name,category,unit\nSKU-101,Helmet,Safety,pcs\nSKU-102,Bad,BadCat,pcs' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Preview CSV/i }));
+
+    expect(await screen.findByText('Unknown category "BadCat"')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Import 1 Items/i })).toBeDisabled();
+
+    fireEvent.change(textarea, {
+      target: { value: 'sku,name,category,unit\nSKU-101,Helmet,Safety,pcs' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Preview CSV/i }));
+
+    const commitBtn = await screen.findByRole('button', { name: /Import 1 Items/i });
+    await waitFor(() => expect(commitBtn).not.toBeDisabled());
+    fireEvent.click(commitBtn);
+
+    expect(await screen.findByText('Imported 1 items.')).toBeInTheDocument();
   });
 });

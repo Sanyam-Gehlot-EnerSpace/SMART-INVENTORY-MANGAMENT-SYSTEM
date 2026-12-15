@@ -18,6 +18,9 @@ export async function loginApi(input: LoginInput): Promise<User> {
     body: JSON.stringify(input),
     skipAuthRefresh: true,
   });
+  if (!response.data.accessToken || !response.data.user) {
+    throw new Error('Unexpected login response');
+  }
   setAccessToken(response.data.accessToken);
   return response.data.user;
 }

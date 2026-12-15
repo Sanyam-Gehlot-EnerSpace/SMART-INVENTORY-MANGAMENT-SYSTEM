@@ -11,6 +11,8 @@ export type StockLevel = components['schemas']['StockLevel'];
 export type StockHealth = components['schemas']['StockHealth'];
 export type Movement = components['schemas']['Movement'];
 export type OpeningLine = components['schemas']['Line'];
+export type CsvImportPreviewResult = components['schemas']['CsvImportPreviewResult'];
+export type CsvImportCommitResult = components['schemas']['CsvImportCommitResult'];
 
 type ListItemsResponse =
   operations['listItems']['responses']['200']['content']['application/json'];
@@ -24,6 +26,10 @@ type ListMovementsResponse =
   operations['listMovements']['responses']['200']['content']['application/json'];
 type OpeningStockResponse =
   operations['postOpeningStock']['responses']['201']['content']['application/json'];
+type CsvPreviewResponse =
+  operations['previewItemsImport']['responses']['200']['content']['application/json'];
+type CsvCommitResponse =
+  operations['commitItemsImport']['responses']['201']['content']['application/json'];
 type UploadResponse =
   operations['uploadFile']['responses']['201']['content']['application/json'];
 
@@ -175,5 +181,34 @@ export function usePostOpeningStock() {
       void qc.invalidateQueries({ queryKey: ['stock'] });
       void qc.invalidateQueries({ queryKey: ['movements'] });
     },
+  });
+}
+
+export function usePreviewItemsImport() {
+  return useMutation({
+    mutationFn: (csv: string) =>
+      apiRequest<CsvPreviewResponse>('/items/import/preview', {
+        method: 'POST',
+        body: JSON.stringify({ csv }),
+      }),
+  });
+}
+
+export function useCommitItemsImport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      csv,
+      idempotencyKey,
+    }: {
+      csv: string;
+      idempotencyKey?: string;
+    }) =>
+      apiRequest<CsvCommitResponse>('/items/import', {
+        method: 'POST',
+        idempotencyKey: idempotencyKey ?? createIdempotencyKey(),
+        body: JSON.stringify({ csv }),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['items'] }),
   });
 }

@@ -35,6 +35,7 @@ describe('UsersPage', () => {
               role: 'STAFF',
               status: 'ACTIVE',
               mustChangePassword: true,
+              twoFactorEnabled: false,
               permissions: {
                 viewCost: false,
                 editItems: false,
@@ -61,6 +62,7 @@ describe('UsersPage', () => {
               role: 'STAFF',
               status: 'ACTIVE',
               mustChangePassword: false,
+              twoFactorEnabled: false,
               permissions: {
                 viewCost: false,
                 editItems: false,

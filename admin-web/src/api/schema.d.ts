@@ -38,6 +38,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/login/2fa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Complete two-factor login with TOTP or backup code */
+        post: operations["verifyTwoFactorLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/2fa/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Begin two-factor authenticator setup */
+        post: operations["setupTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/2fa/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify authenticator code and enable 2FA */
+        post: operations["enableTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/2fa/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disable two-factor authentication */
+        post: operations["disableTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/refresh": {
         parameters: {
             query?: never;
@@ -381,6 +449,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/items/import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview and validate bulk CSV item import (admin only) */
+        post: operations["previewItemsImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/items/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Commit bulk CSV item import atomically (admin only) */
+        post: operations["commitItemsImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/items/lookup": {
         parameters: {
             query?: never;
@@ -427,6 +529,23 @@ export interface paths {
         /** Replace reorder rules for an item (admin only) */
         put: operations["setItemReorderRules"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/items/{id}/barcode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate and assign a barcode to an item missing one */
+        post: operations["generateItemBarcode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -949,6 +1068,8 @@ export interface components {
             status: components["schemas"]["UserStatus"];
             /** @example false */
             mustChangePassword: boolean;
+            /** @example false */
+            twoFactorEnabled: boolean;
             permissions: components["schemas"]["Permissions"];
             /**
              * @example [
@@ -1103,6 +1224,43 @@ export interface components {
             sellingPrice?: string;
             /** @example false */
             archived: boolean;
+        };
+        CsvImportInput: {
+            csv: string;
+        };
+        CsvImportRowError: {
+            row: number;
+            sku?: string;
+            field: string;
+            message: string;
+        };
+        CsvImportPreviewRow: {
+            row: number;
+            sku: string;
+            name: string;
+            barcode?: string;
+            /** Format: uuid */
+            categoryId: string;
+            categoryName: string;
+            /** Format: uuid */
+            brandId?: string;
+            brandName?: string;
+            /** Format: uuid */
+            unitId: string;
+            unitSymbol: string;
+            costPrice?: string;
+            sellingPrice?: string;
+        };
+        CsvImportPreviewResult: {
+            totalRows: number;
+            validCount: number;
+            errorCount: number;
+            validRows: components["schemas"]["CsvImportPreviewRow"][];
+            errors: components["schemas"]["CsvImportRowError"][];
+        };
+        CsvImportCommitResult: {
+            createdCount: number;
+            items: components["schemas"]["Item"][];
         };
         CreateItemInput: {
             /** @example SKU-001 */
@@ -1785,11 +1943,54 @@ export interface operations {
                     "application/json": {
                         data: {
                             /** @example eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.mock.token */
-                            accessToken: string;
+                            accessToken?: string;
                             /**
                              * @description Present when X-Client is mobile
                              * @example rt_9c4b1e72f03a4b88a123456789abcdef
                              */
+                            refreshToken?: string;
+                            user?: components["schemas"]["User"];
+                            /** @example false */
+                            requiresTwoFactor?: boolean;
+                            /** @description Present when requiresTwoFactor is true */
+                            challengeToken?: string;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+            423: components["responses"]["AccountLockedError"];
+            429: components["responses"]["RateLimitedError"];
+        };
+    };
+    verifyTwoFactorLogin: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Client"?: components["parameters"]["XClientHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    challengeToken: string;
+                    /** @example 123456 */
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Authenticated user and tokens */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            accessToken: string;
                             refreshToken?: string;
                             user: components["schemas"]["User"];
                         };
@@ -1799,6 +2000,94 @@ export interface operations {
             401: components["responses"]["UnauthorizedError"];
             423: components["responses"]["AccountLockedError"];
             429: components["responses"]["RateLimitedError"];
+        };
+    };
+    setupTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pending TOTP secret and otpauth URI */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            secret: string;
+                            otpauthUri: string;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    enableTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example 123456 */
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Two-factor enabled with single-use backup codes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            enabled: boolean;
+                            backupCodes: string[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    disableTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: password */
+                    password: string;
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Two-factor disabled */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["UnauthorizedError"];
         };
     };
     refreshToken: {
@@ -2614,6 +2903,66 @@ export interface operations {
             409: components["responses"]["ConflictError"];
         };
     };
+    previewItemsImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CsvImportInput"];
+            };
+        };
+        responses: {
+            /** @description Parsed rows and row-level validation errors */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["CsvImportPreviewResult"];
+                    };
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            403: components["responses"]["ForbiddenError"];
+        };
+    };
+    commitItemsImport: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reusing a key with the same body returns the original response; reusing it with a different body returns 409 INVALID_STATE. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CsvImportInput"];
+            };
+        };
+        responses: {
+            /** @description Items imported */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["CsvImportCommitResult"];
+                    };
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            403: components["responses"]["ForbiddenError"];
+            409: components["responses"]["ConflictError"];
+        };
+    };
     lookupItem: {
         parameters: {
             query: {
@@ -2727,6 +3076,36 @@ export interface operations {
             };
             403: components["responses"]["ForbiddenError"];
             404: components["responses"]["NotFoundError"];
+        };
+    };
+    generateItemBarcode: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reusing a key with the same body returns the original response; reusing it with a different body returns 409 INVALID_STATE. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                id: components["parameters"]["IdPathParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Item with assigned barcode */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Item"];
+                    };
+                };
+            };
+            403: components["responses"]["ForbiddenError"];
+            404: components["responses"]["NotFoundError"];
+            409: components["responses"]["ConflictError"];
         };
     };
     listStock: {

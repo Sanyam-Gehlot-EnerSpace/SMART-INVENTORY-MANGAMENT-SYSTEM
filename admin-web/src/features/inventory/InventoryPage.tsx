@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Boxes, Plus } from 'lucide-react';
+import { Boxes, Plus, Upload } from 'lucide-react';
 import { isApiError } from '../../api/errors';
 import {
   Badge,
@@ -30,6 +30,7 @@ import {
   type StockHealth,
   type StockLevel,
 } from './inventory-api';
+import { CsvImportSheet } from './CsvImportSheet';
 import { ItemDetailSheet } from './ItemDetailSheet';
 import { ItemFormSheet } from './ItemFormSheet';
 
@@ -41,7 +42,8 @@ const HEALTH_VARIANT: Record<StockHealth, BadgeVariant> = {
 
 export function InventoryPage() {
   const { user } = useAuth();
-  const canEdit = user?.role === 'ADMIN' || user?.permissions.editItems;
+  const isAdmin = user?.role === 'ADMIN';
+  const canEdit = isAdmin || user?.permissions.editItems;
 
   const [search, setSearch] = useState('');
   const [categoryId, setCategoryId] = useState('');
@@ -52,6 +54,7 @@ export function InventoryPage() {
 
   const [selectedItem, setSelectedItem] = useState<Item | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
 
   const itemsQuery = useItems({
@@ -121,12 +124,20 @@ export function InventoryPage() {
           </p>
         </div>
 
-        {canEdit && (
-          <Button onClick={openCreate} showArrow>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Add Item
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
+            <Button variant="secondary" onClick={() => setImportOpen(true)}>
+              <Upload className="h-4 w-4" aria-hidden="true" />
+              Import CSV
+            </Button>
+          )}
+          {canEdit && (
+            <Button onClick={openCreate} showArrow>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add Item
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Smart Filter Bar */}
@@ -348,6 +359,13 @@ export function InventoryPage() {
               onClose={() => setFormOpen(false)}
             />
           )}
+        </SheetContent>
+      </Dialog>
+
+      {/* Bulk CSV Import Side Sheet */}
+      <Dialog open={importOpen} onOpenChange={setImportOpen}>
+        <SheetContent className="max-w-2xl">
+          {importOpen && <CsvImportSheet onClose={() => setImportOpen(false)} />}
         </SheetContent>
       </Dialog>
     </div>

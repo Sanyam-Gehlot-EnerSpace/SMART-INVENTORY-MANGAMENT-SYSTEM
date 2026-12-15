@@ -12,6 +12,7 @@ const ADMIN_CONTEXT: AuthContextValue = {
     role: 'ADMIN',
     status: 'ACTIVE',
     mustChangePassword: false,
+    twoFactorEnabled: false,
     permissions: {
       viewCost: true,
       editItems: true,
