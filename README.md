@@ -20,8 +20,9 @@ A multi-location inventory management system connecting warehouse floor staff an
 6. [Seeded Test Accounts & Sample Data](#6-seeded-test-accounts--sample-data)
 7. [Step-by-Step Simultaneous Testing Guide (Web + Phone + Backend Validations)](#7-step-by-step-simultaneous-testing-guide-web--phone--backend-validations)
 8. [Automated Quality Checks & End-to-End Verification](#8-automated-quality-checks--end-to-end-verification)
-9. [Troubleshooting Common Setup Issues](#9-troubleshooting-common-setup-issues)
-10. [Known Phase 1 Scope Limits](#10-known-phase-1-scope-limits)
+9. [Database Visibility, Viewer Setup & Team Sync](#9-database-visibility-viewer-setup--team-sync)
+10. [Troubleshooting Common Setup Issues](#10-troubleshooting-common-setup-issues)
+11. [Known Phase 1 Scope Limits](#11-known-phase-1-scope-limits)
 
 ---
 
@@ -401,7 +402,51 @@ flutter test
 
 ---
 
-## 9. Troubleshooting Common Setup Issues
+## 9. Database Visibility, Viewer Setup & Team Sync
+
+### Check Which PostgreSQL Instance & Migration Status Is Active
+Run from `backend/`:
+```bash
+cd backend
+npm run db:status
+```
+This prints the masked `DATABASE_URL` (`host`, `port`, `database`), the connected PostgreSQL server version, local vs. applied Prisma migrations, and live row counts for every core table.
+
+> **Avoid duplicate PostgreSQL servers on port `5432`:** Use **either** local Homebrew PostgreSQL (`brew services start postgresql@16`) **or** Docker Compose (`docker compose up -d`), not both simultaneously on port `5432`.
+
+### Connect with Prisma Studio or TablePlus
+- **Prisma Studio (built-in browser viewer):**
+  ```bash
+  cd backend
+  npm run db:studio
+  ```
+  Opens at `http://localhost:5555` with browse/filter access to every table (`users`, `items`, `stock_balances`, `stock_movements`, `notifications`, etc.).
+- **TablePlus / pgAdmin / DBeaver:**
+  - **Host:** `localhost`
+  - **Port:** `5432`
+  - **Database:** `inventory`
+  - **User:** `inventory`
+  - **Password:** value from your local `backend/.env` (default local dev setup uses `inventory`)
+
+### Important: Each Machine Has Its Own Local Database
+`git pull` syncs **source code and Prisma migration files**, **not** live PostgreSQL rows. Each developer laptop runs its own isolated local database:
+1. Pull latest code & schema changes:
+   ```bash
+   git pull
+   ```
+2. Apply any new migrations and regenerate Prisma Client:
+   ```bash
+   cd backend
+   npx prisma migrate deploy
+   ```
+3. *(Optional, for fresh/empty local DBs)* Load sample catalog & demo accounts:
+   ```bash
+   npm run db:seed
+   ```
+
+---
+
+## 10. Troubleshooting Common Setup Issues
 
 | Symptom | Likely Cause | Fix |
 |---|---|---|
@@ -413,7 +458,7 @@ flutter test
 
 ---
 
-## 10. Known Phase 1 Scope Limits
+## 11. Known Phase 1 Scope Limits
 
 - **Out of Phase 1 scope (planned Phases 2–4):** Purchase Orders / GRN receiving, Sales Order pick/pack/dispatch, blind cycle counting, supplier/customer returns, batch/serial/expiry lot enforcement, 2FA, background offline sync queue (Drafts + cache work offline, submissions require connectivity), push notifications (alerts poll in Phase 1), and AI demand forecasting.
 - **Production Transport Security:** Release mobile builds disallow cleartext HTTP; deploy behind HTTPS before distributing production APKs/IPAs.
