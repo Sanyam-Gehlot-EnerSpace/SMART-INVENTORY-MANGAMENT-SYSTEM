@@ -15,6 +15,7 @@ import {
   Select,
   SheetContent,
   Skeleton,
+  useToast,
   type BadgeVariant,
 } from '../../components/ui';
 import { useLocations } from '../warehouses';
@@ -52,6 +53,7 @@ const STATUS_VARIANT: Record<RequestStatus, BadgeVariant> = {
 };
 
 export function ApprovalsPage() {
+  const { showToast } = useToast();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<RequestStatus | ''>('PENDING');
   const [type, setType] = useState<RequestType | ''>('');
@@ -104,6 +106,7 @@ export function ApprovalsPage() {
           return next;
         });
       }
+      showToast('Selected requests approved.', 'success');
     } catch (err) {
       setBulkError(
         isApiError(err)
@@ -119,7 +122,7 @@ export function ApprovalsPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-[28px] leading-[34px] font-medium tracking-tight text-[var(--text-primary)]">
               Approvals Inbox
             </h1>
@@ -170,7 +173,7 @@ export function ApprovalsPage() {
           />
         </div>
 
-        <div className="w-44">
+        <div className="w-full sm:w-44">
           <Select
             shape="pill"
             aria-label="Filter by status"
@@ -189,7 +192,7 @@ export function ApprovalsPage() {
           </Select>
         </div>
 
-        <div className="w-44">
+        <div className="w-full sm:w-44">
           <Select
             shape="pill"
             aria-label="Filter by request type"
@@ -247,7 +250,7 @@ export function ApprovalsPage() {
                           checked={isSelected}
                           onChange={() => toggleSelect(req.id)}
                           aria-label={`Select request ${req.id}`}
-                          className="h-4 w-4 rounded accent-[var(--brand-500)]"
+                          className="h-5 w-5 rounded accent-[var(--brand-500)] cursor-pointer"
                         />
                       )}
                       <Badge variant="info">{req.type}</Badge>

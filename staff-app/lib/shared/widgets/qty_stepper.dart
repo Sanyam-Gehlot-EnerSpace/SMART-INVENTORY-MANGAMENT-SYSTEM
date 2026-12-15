@@ -74,24 +74,29 @@ class QtyStepper extends StatelessWidget {
           semanticLabel: 'Decrease quantity',
           onTap: value <= min ? null : () => _update(value - step),
         ),
-        InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.inner),
-          onTap: () => _editNumber(context),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minWidth: 64,
-              minHeight: AppTheme.minTouchTarget,
-            ),
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
-                child: Text(
-                  unitSymbol != null && unitSymbol!.isNotEmpty
-                      ? '${_fmt(value)} $unitSymbol'
-                      : _fmt(value),
-                  style: AppText.h2.copyWith(
-                    color: tokens.textPrimary,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+        Flexible(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(AppRadius.inner),
+            onTap: () => _editNumber(context),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: 52,
+                minHeight: AppTheme.minTouchTarget,
+              ),
+              child: Center(
+                widthFactor: 1,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
+                  child: Text(
+                    unitSymbol != null && unitSymbol!.isNotEmpty
+                        ? '${_fmt(value)} $unitSymbol'
+                        : _fmt(value),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.h2.copyWith(
+                      color: tokens.textPrimary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ),

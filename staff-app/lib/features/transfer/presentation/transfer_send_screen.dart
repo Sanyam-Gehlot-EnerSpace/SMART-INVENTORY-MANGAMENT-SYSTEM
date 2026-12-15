@@ -156,7 +156,7 @@ class _TransferSendScreenState extends ConsumerState<TransferSendScreen> {
       child: Scaffold(
         appBar: AppBar(title: const Text('Send Transfer')),
         body: ListView(
-          padding: const EdgeInsets.all(AppSpace.xl),
+          padding: AppTheme.pagePadding(context),
           children: [
             OfflineBanner(isOffline: isOffline),
             if (isOffline) const SizedBox(height: AppSpace.md),
@@ -209,12 +209,16 @@ class _TransferSendScreenState extends ConsumerState<TransferSendScreen> {
                   const SizedBox(height: AppSpace.md),
                   DropdownButtonFormField<String>(
                     initialValue: validSelectedDest,
+                    isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Destination'),
                     items: destinations
                         .map<DropdownMenuItem<String>>(
                           (Location loc) => DropdownMenuItem(
                             value: loc.id,
-                            child: Text('${loc.name} (${loc.code})'),
+                            child: Text(
+                              '${loc.name} (${loc.code})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         )
                         .toList(),
@@ -224,36 +228,11 @@ class _TransferSendScreenState extends ConsumerState<TransferSendScreen> {
               ),
             ),
             const SizedBox(height: AppSpace.md),
-            GlassCard(
-              padding: const EdgeInsets.all(AppSpace.lg),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _codeController,
-                      textInputAction: TextInputAction.search,
-                      onSubmitted: _addByCode,
-                      decoration: InputDecoration(
-                        hintText: 'Enter barcode or SKU',
-                        border: OutlineInputBorder(
-                          borderRadius:
-                              BorderRadius.circular(AppRadius.inner),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpace.sm),
-                  SizedBox(
-                    height: AppTheme.minTouchTarget,
-                    child: FilledButton(
-                      onPressed: _lookingUp
-                          ? null
-                          : () => _addByCode(_codeController.text),
-                      child: const Text('Add'),
-                    ),
-                  ),
-                ],
-              ),
+            CodeLookupBar(
+              controller: _codeController,
+              actionLabel: 'Add',
+              isLoading: _lookingUp,
+              onSubmit: _addByCode,
             ),
             const SizedBox(height: AppSpace.md),
             ..._lines.map(
@@ -261,34 +240,45 @@ class _TransferSendScreenState extends ConsumerState<TransferSendScreen> {
                 padding: const EdgeInsets.only(bottom: AppSpace.md),
                 child: GlassCard(
                   padding: const EdgeInsets.all(AppSpace.lg),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
                               line.itemName,
                               style: AppText.body.copyWith(
                                 fontWeight: FontWeight.w600,
                                 color: tokens.textPrimary,
                               ),
                             ),
-                            const SizedBox(height: AppSpace.xs),
+                          ),
+                          IconButton(
+                            tooltip: 'Remove item',
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () =>
+                                setState(() => _lines.remove(line)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpace.xs),
+                      SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          spacing: AppSpace.sm,
+                          runSpacing: AppSpace.sm,
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
                             BinChip(code: line.sku),
+                            QtyStepper(
+                              value: line.qty,
+                              min: 1,
+                              onChanged: (v) => setState(() => line.qty = v),
+                            ),
                           ],
                         ),
-                      ),
-                      QtyStepper(
-                        value: line.qty,
-                        min: 1,
-                        onChanged: (v) => setState(() => line.qty = v),
-                      ),
-                      IconButton(
-                        tooltip: 'Remove item',
-                        icon: const Icon(Icons.close_rounded),
-                        onPressed: () => setState(() => _lines.remove(line)),
                       ),
                     ],
                   ),

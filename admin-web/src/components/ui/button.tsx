@@ -28,14 +28,14 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'h-8 px-3.5 text-xs gap-1.5',
-  md: 'h-10 px-5 text-sm gap-2',
+  sm: 'h-8 max-lg:min-h-[44px] px-3.5 text-xs gap-1.5',
+  md: 'h-10 max-lg:min-h-[44px] px-5 text-sm gap-2',
   lg: 'h-12 px-6 text-[15px] gap-2',
 };
 
 const ICON_SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'h-8 w-8 p-0',
-  md: 'h-10 w-10 p-0',
+  sm: 'h-8 w-8 max-lg:h-11 max-lg:w-11 p-0',
+  md: 'h-10 w-10 max-lg:h-11 max-lg:w-11 p-0',
   lg: 'h-12 w-12 p-0',
 };
 

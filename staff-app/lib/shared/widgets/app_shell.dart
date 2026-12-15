@@ -78,48 +78,67 @@ class FloatingPillNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final isCompact = MediaQuery.sizeOf(context).width < 360;
+    final sidePadding = isCompact ? AppSpace.md : AppSpace.xl;
+    final centerGap = isCompact ? 56.0 : 68.0;
 
     return SafeArea(
       top: false,
-      minimum: const EdgeInsets.fromLTRB(AppSpace.xl, 0, AppSpace.xl, AppSpace.lg),
+      minimum: EdgeInsets.fromLTRB(sidePadding, 0, sidePadding, AppSpace.lg),
       child: Stack(
         clipBehavior: Clip.none,
         alignment: Alignment.center,
         children: [
           Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpace.sm,
+              vertical: AppSpace.sm,
+            ),
             decoration: BoxDecoration(
               color: tokens.card.withValues(alpha: 0.96),
               borderRadius: BorderRadius.circular(AppRadius.pill),
               border: Border.all(color: tokens.cardBorder),
               boxShadow: AppShadow.float,
             ),
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpace.sm,
-              vertical: AppSpace.sm,
-            ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                _NavSlot(
-                  tab: tabs[0],
-                  selected: currentIndex == 0,
-                  onTap: () => onSelect(0),
+                Flexible(
+                  fit: FlexFit.loose,
+                  child: _NavSlot(
+                    tab: tabs[0],
+                    selected: currentIndex == 0,
+                    compact: isCompact,
+                    onTap: () => onSelect(0),
+                  ),
                 ),
-                _NavSlot(
-                  tab: tabs[1],
-                  selected: currentIndex == 1,
-                  onTap: () => onSelect(1),
+                Flexible(
+                  fit: FlexFit.loose,
+                  child: _NavSlot(
+                    tab: tabs[1],
+                    selected: currentIndex == 1,
+                    compact: isCompact,
+                    onTap: () => onSelect(1),
+                  ),
                 ),
-                const SizedBox(width: 72),
-                _NavSlot(
-                  tab: tabs[3],
-                  selected: currentIndex == 3,
-                  onTap: () => onSelect(3),
+                SizedBox(width: centerGap),
+                Flexible(
+                  fit: FlexFit.loose,
+                  child: _NavSlot(
+                    tab: tabs[3],
+                    selected: currentIndex == 3,
+                    compact: isCompact,
+                    onTap: () => onSelect(3),
+                  ),
                 ),
-                _NavSlot(
-                  tab: tabs[4],
-                  selected: currentIndex == 4,
-                  onTap: () => onSelect(4),
+                Flexible(
+                  fit: FlexFit.loose,
+                  child: _NavSlot(
+                    tab: tabs[4],
+                    selected: currentIndex == 4,
+                    compact: isCompact,
+                    onTap: () => onSelect(4),
+                  ),
                 ),
               ],
             ),
@@ -141,16 +160,20 @@ class _NavSlot extends StatelessWidget {
   const _NavSlot({
     required this.tab,
     required this.selected,
+    required this.compact,
     required this.onTap,
   });
 
   final ShellTab tab;
   final bool selected;
+  final bool compact;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final showLabel = selected && !compact && textScale <= 1.5;
 
     return Semantics(
       button: true,
@@ -161,14 +184,14 @@ class _NavSlot extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.pill),
         onTap: onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 240),
+          duration: AppTheme.motionDuration(context, AppTheme.motionBase),
           curve: AppTheme.softEase,
           constraints: const BoxConstraints(
             minHeight: AppTheme.minTouchTarget,
             minWidth: AppTheme.minTouchTarget,
           ),
           padding: EdgeInsets.symmetric(
-            horizontal: selected ? AppSpace.md : AppSpace.sm,
+            horizontal: showLabel ? AppSpace.md : AppSpace.sm,
             vertical: AppSpace.sm,
           ),
           decoration: BoxDecoration(
@@ -183,11 +206,16 @@ class _NavSlot extends StatelessWidget {
                 size: 20,
                 color: selected ? tokens.primaryPillFg : tokens.textSecondary,
               ),
-              if (selected) ...[
+              if (showLabel) ...[
                 const SizedBox(width: 6),
-                Text(
-                  tab.label,
-                  style: AppText.label.copyWith(color: tokens.primaryPillFg),
+                Flexible(
+                  child: Text(
+                    tab.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.fade,
+                    softWrap: false,
+                    style: AppText.label.copyWith(color: tokens.primaryPillFg),
+                  ),
                 ),
               ],
             ],
@@ -198,7 +226,7 @@ class _NavSlot extends StatelessWidget {
   }
 }
 
-class _RaisedScanButton extends StatelessWidget {
+class _RaisedScanButton extends StatefulWidget {
   const _RaisedScanButton({
     required this.selected,
     required this.onTap,
@@ -208,38 +236,53 @@ class _RaisedScanButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_RaisedScanButton> createState() => _RaisedScanButtonState();
+}
+
+class _RaisedScanButtonState extends State<_RaisedScanButton> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
 
     return Semantics(
       button: true,
-      selected: selected,
+      selected: widget.selected,
       label: 'Scan',
       excludeSemantics: true,
-      child: Material(
-        color: Colors.transparent,
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: AppColors.gradBarActive,
-              boxShadow: AppShadow.float,
-              border: Border.all(
-                color: selected
-                    ? tokens.primaryPillBg
-                    : Colors.white.withValues(alpha: 0.85),
-                width: selected ? 2.5 : 2,
+      child: AnimatedScale(
+        scale: _pressed ? 0.94 : 1.0,
+        duration: AppTheme.motionDuration(context, AppTheme.motionFast),
+        curve: AppTheme.softEase,
+        child: Material(
+          color: Colors.transparent,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onHighlightChanged: (active) {
+              if (_pressed != active) setState(() => _pressed = active);
+            },
+            onTap: widget.onTap,
+            child: Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: AppColors.gradBarActive,
+                boxShadow: AppShadow.float,
+                border: Border.all(
+                  color: widget.selected
+                      ? tokens.primaryPillBg
+                      : Colors.white.withValues(alpha: 0.85),
+                  width: widget.selected ? 2.5 : 2,
+                ),
               ),
-            ),
-            child: const Icon(
-              Icons.qr_code_scanner_rounded,
-              color: Colors.white,
-              size: 28,
+              child: const Icon(
+                Icons.qr_code_scanner_rounded,
+                color: Colors.white,
+                size: 28,
+              ),
             ),
           ),
         ),

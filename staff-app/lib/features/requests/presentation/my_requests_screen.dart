@@ -34,6 +34,7 @@ class _MyRequestsScreenState extends ConsumerState<MyRequestsScreen> {
       _cancelIdempotencyKeys.remove(id);
       ref.invalidate(myRequestsProvider);
       ref.invalidate(homeControllerProvider);
+      AppTheme.hapticSuccess();
     } on ApiException catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -64,24 +65,29 @@ class _MyRequestsScreenState extends ConsumerState<MyRequestsScreen> {
         ),
         body: Column(
           children: [
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
-              child: Row(
-                children: [null, 'PENDING', 'SENT_BACK', 'APPROVED', 'REJECTED']
-                    .map((status) {
-                  return Padding(
-                    padding: const EdgeInsets.only(right: AppSpace.sm),
-                    child: ChoiceChip(
-                      label: Text(status ?? 'All'),
-                      selected: _statusFilter == status,
-                      onSelected: (_) {
-                        AppTheme.hapticTap();
-                        setState(() => _statusFilter = status);
-                      },
-                    ),
-                  );
-                }).toList(),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.symmetric(
+                  horizontal: AppTheme.horizontalPadding(context),
+                ),
+                child: Row(
+                  children: [null, 'PENDING', 'SENT_BACK', 'APPROVED', 'REJECTED']
+                      .map((status) {
+                    return Padding(
+                      padding: const EdgeInsets.only(right: AppSpace.sm),
+                      child: ChoiceChip(
+                        label: Text(status ?? 'All'),
+                        selected: _statusFilter == status,
+                        onSelected: (_) {
+                          AppTheme.hapticTap();
+                          setState(() => _statusFilter = status);
+                        },
+                      ),
+                    );
+                  }).toList(),
+                ),
               ),
             ),
             const SizedBox(height: AppSpace.md),
@@ -90,8 +96,7 @@ class _MyRequestsScreenState extends ConsumerState<MyRequestsScreen> {
                 onRefresh: () async => ref.invalidate(myRequestsProvider),
                 child: asyncReqs.when(
                   loading: () => ListView(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: AppSpace.xl),
+                    padding: AppTheme.pagePadding(context, top: 0),
                     children: const [AppSkeleton(count: 3, height: 96)],
                   ),
                   error: (err, _) => AppErrorState(
@@ -106,6 +111,7 @@ class _MyRequestsScreenState extends ConsumerState<MyRequestsScreen> {
                         : all.where((r) => r.status == _statusFilter).toList();
                     if (list.isEmpty) {
                       return ListView(
+                        padding: AppTheme.pagePadding(context),
                         children: [
                           AppEmptyState(
                             icon: Icons.assignment_outlined,
@@ -129,7 +135,7 @@ class _MyRequestsScreenState extends ConsumerState<MyRequestsScreen> {
                         return false;
                       },
                       child: ListView.separated(
-                        padding: const EdgeInsets.all(AppSpace.xl),
+                        padding: AppTheme.pagePadding(context),
                         itemCount: list.length + (showLoader ? 1 : 0),
                         separatorBuilder: (_, _) =>
                             const SizedBox(height: AppSpace.md),
@@ -159,11 +165,14 @@ class _MyRequestsScreenState extends ConsumerState<MyRequestsScreen> {
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Text(
-                                    req.type,
-                                    style: AppText.h2
-                                        .copyWith(color: tokens.textPrimary),
+                                  Expanded(
+                                    child: Text(
+                                      req.type,
+                                      style: AppText.h2
+                                          .copyWith(color: tokens.textPrimary),
+                                    ),
                                   ),
+                                  const SizedBox(width: AppSpace.sm),
                                   StatusChip(
                                     label: req.status,
                                     tone: switch (req.status) {
@@ -196,33 +205,60 @@ class _MyRequestsScreenState extends ConsumerState<MyRequestsScreen> {
                               ],
                               if (canEdit || canCancel) ...[
                                 const SizedBox(height: AppSpace.md),
-                                Row(
-                                  children: [
-                                    if (canEdit)
-                                      Expanded(
-                                        child: PillButton(
-                                          label: 'Resubmit',
-                                          height: AppTheme.minTouchTarget,
-                                          onPressed: () => context.push(
-                                            '/requests/${req.id}/edit',
-                                          ),
-                                        ),
-                                      ),
-                                    if (canEdit && canCancel)
-                                      const SizedBox(width: AppSpace.sm),
-                                    if (canCancel)
-                                      Expanded(
-                                        child: PillButton(
-                                          label: 'Cancel',
-                                          variant: PillButtonVariant.danger,
-                                          showArrow: false,
-                                          isLoading: _cancellingId == req.id,
-                                          height: AppTheme.minTouchTarget,
-                                          onPressed: () =>
-                                              _cancelRequest(req.id),
-                                        ),
-                                      ),
-                                  ],
+                                Builder(
+                                  builder: (context) {
+                                    final textScale =
+                                        MediaQuery.textScalerOf(context)
+                                                .scale(14) /
+                                            14;
+                                    final stack = canEdit &&
+                                        canCancel &&
+                                        MediaQuery.sizeOf(context).width <
+                                            360 &&
+                                        textScale > 1.4;
+                                    final resubmitBtn = canEdit
+                                        ? PillButton(
+                                            label: 'Resubmit',
+                                            height: AppTheme.minTouchTarget,
+                                            onPressed: () => context.push(
+                                              '/requests/${req.id}/edit',
+                                            ),
+                                          )
+                                        : null;
+                                    final cancelBtn = canCancel
+                                        ? PillButton(
+                                            label: 'Cancel',
+                                            variant: PillButtonVariant.danger,
+                                            showArrow: false,
+                                            isLoading: _cancellingId == req.id,
+                                            height: AppTheme.minTouchTarget,
+                                            onPressed: () =>
+                                                _cancelRequest(req.id),
+                                          )
+                                        : null;
+                                    if (stack) {
+                                      return Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          resubmitBtn!,
+                                          const SizedBox(height: AppSpace.sm),
+                                          cancelBtn!,
+                                        ],
+                                      );
+                                    }
+                                    return Row(
+                                      children: [
+                                        if (resubmitBtn != null)
+                                          Expanded(child: resubmitBtn),
+                                        if (resubmitBtn != null &&
+                                            cancelBtn != null)
+                                          const SizedBox(width: AppSpace.sm),
+                                        if (cancelBtn != null)
+                                          Expanded(child: cancelBtn),
+                                      ],
+                                    );
+                                  },
                                 ),
                               ],
                             ],

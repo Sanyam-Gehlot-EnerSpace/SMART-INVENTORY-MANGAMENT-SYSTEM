@@ -196,39 +196,51 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
         final tokens = ctx.tokens;
         return Padding(
           padding: EdgeInsets.only(
-            bottom: MediaQuery.of(ctx).viewInsets.bottom,
+            bottom: MediaQuery.viewInsetsOf(ctx).bottom,
           ),
-          child: Container(
-            margin: const EdgeInsets.all(AppSpace.lg),
-            padding: const EdgeInsets.all(AppSpace.xl),
-            decoration: BoxDecoration(
-              color: tokens.cardRaised,
-              borderRadius: BorderRadius.circular(AppRadius.card),
-              boxShadow: AppShadow.float,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Enter Barcode or SKU',
-                  style: AppText.h2.copyWith(color: tokens.textPrimary),
+          child: SafeArea(
+            top: false,
+            child: Center(
+              heightFactor: 1,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: SingleChildScrollView(
+                  child: Container(
+                    margin: const EdgeInsets.all(AppSpace.lg),
+                    padding: const EdgeInsets.all(AppSpace.xl),
+                    decoration: BoxDecoration(
+                      color: tokens.cardRaised,
+                      borderRadius: BorderRadius.circular(AppRadius.card),
+                      boxShadow: AppShadow.float,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Enter Barcode or SKU',
+                          style: AppText.h2.copyWith(color: tokens.textPrimary),
+                        ),
+                        const SizedBox(height: AppSpace.md),
+                        AppTextField(
+                          controller: controller,
+                          label: 'Barcode or SKU',
+                          hint: '8901234567890 or SKU-001',
+                          prefixIcon: Icons.qr_code_rounded,
+                          textInputAction: TextInputAction.search,
+                          onFieldSubmitted: (v) => Navigator.of(ctx).pop(v),
+                        ),
+                        const SizedBox(height: AppSpace.lg),
+                        PillButton(
+                          label: 'Lookup Item',
+                          onPressed: () =>
+                              Navigator.of(ctx).pop(controller.text),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-                const SizedBox(height: AppSpace.md),
-                AppTextField(
-                  controller: controller,
-                  label: 'Barcode or SKU',
-                  hint: '8901234567890 or SKU-001',
-                  prefixIcon: Icons.qr_code_rounded,
-                  textInputAction: TextInputAction.search,
-                  onFieldSubmitted: (v) => Navigator.of(ctx).pop(v),
-                ),
-                const SizedBox(height: AppSpace.lg),
-                PillButton(
-                  label: 'Lookup Item',
-                  onPressed: () => Navigator.of(ctx).pop(controller.text),
-                ),
-              ],
+              ),
             ),
           ),
         );
@@ -245,6 +257,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final textScale =
+        (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 2.0);
+    final hPad = AppTheme.horizontalPadding(context);
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
 
     return Scaffold(
       appBar: AppBar(
@@ -273,10 +289,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
       ),
       body: Padding(
         padding: EdgeInsets.fromLTRB(
-          AppSpace.xl,
+          hPad,
           AppSpace.sm,
-          AppSpace.xl,
-          keyboardOpen ? AppSpace.md : 104,
+          hPad,
+          (keyboardOpen ? AppSpace.md : 104.0) + bottomInset,
         ),
         child: Column(
           children: [
@@ -291,8 +307,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
             ],
             Flexible(
               child: ConstrainedBox(
-                constraints:
-                    BoxConstraints(maxHeight: keyboardOpen ? 380 : 290),
+                constraints: BoxConstraints(
+                  maxHeight: (keyboardOpen ? 380.0 : 290.0) * textScale,
+                ),
                 child: SingleChildScrollView(
                 child: GlassCard(
                   padding: const EdgeInsets.all(AppSpace.lg),
@@ -340,41 +357,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                         ],
                       ),
                       const SizedBox(height: AppSpace.md),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _manualController,
-                              textInputAction: TextInputAction.search,
-                              onSubmitted: _lookupCode,
-                              decoration: InputDecoration(
-                                hintText: 'Enter barcode or SKU',
-                                border: OutlineInputBorder(
-                                  borderRadius:
-                                      BorderRadius.circular(AppRadius.inner),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: AppSpace.sm),
-                          SizedBox(
-                            height: AppTheme.minTouchTarget,
-                            child: FilledButton(
-                              onPressed: _isLookingUp
-                                  ? null
-                                  : () => _lookupCode(_manualController.text),
-                              child: _isLookingUp
-                                  ? const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Text('Lookup'),
-                            ),
-                          ),
-                        ],
+                      CodeLookupBar(
+                        controller: _manualController,
+                        actionLabel: 'Lookup',
+                        isLoading: _isLookingUp,
+                        wrapInCard: false,
+                        onSubmit: _lookupCode,
                       ),
                       if (_mode == ScanMode.continuous &&
                           _lastContinuousLookup != null) ...[

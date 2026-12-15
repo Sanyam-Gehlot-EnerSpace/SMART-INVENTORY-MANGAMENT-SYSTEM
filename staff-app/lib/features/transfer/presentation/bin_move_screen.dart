@@ -225,7 +225,7 @@ class _BinMoveScreenState extends ConsumerState<BinMoveScreen> {
       child: Scaffold(
         appBar: AppBar(title: const Text('Bin Move')),
         body: ListView(
-          padding: const EdgeInsets.all(AppSpace.xl),
+          padding: AppTheme.pagePadding(context),
           children: [
             OfflineBanner(isOffline: isOffline),
             if (isOffline) const SizedBox(height: AppSpace.md),
@@ -263,36 +263,11 @@ class _BinMoveScreenState extends ConsumerState<BinMoveScreen> {
               ),
               const SizedBox(height: AppSpace.md),
             ],
-            GlassCard(
-              padding: const EdgeInsets.all(AppSpace.lg),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _codeController,
-                      textInputAction: TextInputAction.search,
-                      onSubmitted: _lookupItem,
-                      decoration: InputDecoration(
-                        hintText: 'Enter barcode or SKU',
-                        border: OutlineInputBorder(
-                          borderRadius:
-                              BorderRadius.circular(AppRadius.inner),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpace.sm),
-                  SizedBox(
-                    height: AppTheme.minTouchTarget,
-                    child: FilledButton(
-                      onPressed: _loading
-                          ? null
-                          : () => _lookupItem(_codeController.text),
-                      child: const Text('Select'),
-                    ),
-                  ),
-                ],
-              ),
+            CodeLookupBar(
+              controller: _codeController,
+              actionLabel: 'Select',
+              isLoading: _loading,
+              onSubmit: _lookupItem,
             ),
             if (_item != null) ...[
               const SizedBox(height: AppSpace.md),
@@ -318,12 +293,17 @@ class _BinMoveScreenState extends ConsumerState<BinMoveScreen> {
                 children: [
                   DropdownButtonFormField<String>(
                     initialValue: _fromBinId,
+                    isExpanded: true,
                     decoration: const InputDecoration(labelText: 'From Bin'),
                     items: _bins
                         .map(
                           (b) => DropdownMenuItem(
                             value: b.id,
-                            child: Text(b.code, style: AppText.mono),
+                            child: Text(
+                              b.code,
+                              style: AppText.mono,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         )
                         .toList(),
@@ -335,12 +315,17 @@ class _BinMoveScreenState extends ConsumerState<BinMoveScreen> {
                   const SizedBox(height: AppSpace.md),
                   DropdownButtonFormField<String>(
                     initialValue: _toBinId,
+                    isExpanded: true,
                     decoration: const InputDecoration(labelText: 'To Bin'),
                     items: _bins
                         .map(
                           (b) => DropdownMenuItem(
                             value: b.id,
-                            child: Text(b.code, style: AppText.mono),
+                            child: Text(
+                              b.code,
+                              style: AppText.mono,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         )
                         .toList(),
@@ -350,22 +335,28 @@ class _BinMoveScreenState extends ConsumerState<BinMoveScreen> {
                     },
                   ),
                   const SizedBox(height: AppSpace.lg),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Quantity',
-                        style: AppText.body.copyWith(color: tokens.textPrimary),
-                      ),
-                      QtyStepper(
-                        value: _qty,
-                        min: 1,
-                        onChanged: (v) {
-                          setState(() => _qty = v);
-                          _saveDraft();
-                        },
-                      ),
-                    ],
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      spacing: AppSpace.md,
+                      runSpacing: AppSpace.sm,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Quantity',
+                          style: AppText.body.copyWith(color: tokens.textPrimary),
+                        ),
+                        QtyStepper(
+                          value: _qty,
+                          min: 1,
+                          onChanged: (v) {
+                            setState(() => _qty = v);
+                            _saveDraft();
+                          },
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),

@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_text.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_tokens.dart';
+
 class OfflineBanner extends StatelessWidget {
   const OfflineBanner({super.key, required this.isOffline});
 
@@ -7,39 +12,60 @@ class OfflineBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!isOffline) return const SizedBox.shrink();
-    final colorScheme = Theme.of(context).colorScheme;
-    return Semantics(
-      liveRegion: true,
-      label: 'Offline mode. Submissions are paused until reconnected.',
-      child: Material(
-        color: colorScheme.errorContainer,
-        child: SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.cloud_off_rounded,
-                  size: 18,
-                  color: colorScheme.onErrorContainer,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Offline — submissions are paused until reconnected.',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onErrorContainer,
-                          fontWeight: FontWeight.w600,
+    return AnimatedSwitcher(
+      duration: AppTheme.motionDuration(context, AppTheme.motionBase),
+      switchInCurve: AppTheme.softEase,
+      switchOutCurve: AppTheme.softEase,
+      child: !isOffline
+          ? const SizedBox.shrink()
+          : Semantics(
+              key: const ValueKey('offline-banner'),
+              liveRegion: true,
+              label: 'Offline mode. Submissions are paused until reconnected.',
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpace.xl,
+                    AppSpace.sm,
+                    AppSpace.xl,
+                    AppSpace.xs,
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpace.lg,
+                      vertical: AppSpace.sm,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.warningBg,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      border: Border.all(
+                        color: AppColors.warning.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.cloud_off_rounded,
+                          size: 18,
+                          color: Color(0xFFA85908),
                         ),
+                        const SizedBox(width: AppSpace.sm),
+                        Expanded(
+                          child: Text(
+                            'Offline — submissions are paused until reconnected.',
+                            style: AppText.bodySm.copyWith(
+                              color: const Color(0xFF7D4104),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
-        ),
-      ),
     );
   }
 }

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../data/requests_repository.dart';
@@ -25,7 +26,7 @@ class ActivityScreen extends ConsumerWidget {
           onRefresh: () async => ref.invalidate(myActivityProvider),
           child: asyncMoves.when(
             loading: () => ListView(
-              padding: const EdgeInsets.all(AppSpace.xl),
+              padding: AppTheme.pagePadding(context),
               children: const [AppSkeleton(count: 4, height: 72)],
             ),
             error: (err, _) => AppErrorState(
@@ -37,6 +38,7 @@ class ActivityScreen extends ConsumerWidget {
             data: (moves) {
               if (moves.isEmpty) {
                 return ListView(
+                  padding: AppTheme.pagePadding(context),
                   children: const [
                     AppEmptyState(
                       icon: Icons.history_rounded,
@@ -58,7 +60,7 @@ class ActivityScreen extends ConsumerWidget {
                   return false;
                 },
                 child: ListView.separated(
-                  padding: const EdgeInsets.all(AppSpace.xl),
+                  padding: AppTheme.pagePadding(context),
                   itemCount: moves.length + (showLoader ? 1 : 0),
                   separatorBuilder: (_, _) =>
                       const SizedBox(height: AppSpace.md),
@@ -113,6 +115,7 @@ class ActivityScreen extends ConsumerWidget {
                               ],
                             ),
                           ),
+<<<<<<< HEAD
                           Text(
                             qtyText,
                             style: AppText.mono.copyWith(
@@ -120,6 +123,16 @@ class ActivityScreen extends ConsumerWidget {
                                   ? AppColors.healthy
                                   : AppColors.critical,
                             ),
+=======
+                        ),
+                        const SizedBox(width: AppSpace.sm),
+                        Text(
+                          qtyText,
+                          style: AppText.mono.copyWith(
+                            color: m.qty >= 0
+                                ? AppColors.healthy
+                                : AppColors.critical,
+>>>>>>> ui/design-polish
                           ),
                         ],
                       ),

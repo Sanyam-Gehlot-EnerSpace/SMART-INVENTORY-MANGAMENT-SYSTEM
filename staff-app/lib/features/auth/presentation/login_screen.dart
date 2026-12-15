@@ -62,7 +62,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         body: SafeArea(
           child: Center(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(AppSpace.xl),
+              padding: EdgeInsets.symmetric(
+                horizontal: AppTheme.horizontalPadding(context),
+                vertical: AppSpace.xl,
+              ),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
                 child: GlassCard(

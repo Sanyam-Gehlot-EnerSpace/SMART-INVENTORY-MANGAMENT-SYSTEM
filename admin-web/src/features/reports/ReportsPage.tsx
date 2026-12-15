@@ -11,6 +11,7 @@ import {
   FormField,
   Input,
   Select,
+  useToast,
 } from '../../components/ui';
 import { useAuth } from '../auth';
 import { useLocations } from '../warehouses';
@@ -40,6 +41,7 @@ const REPORT_CARDS: Array<{
 
 export function ReportsPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const canExport = user?.role === 'ADMIN' || user?.permissions.exportData;
 
   const { data: locationsData } = useLocations();
@@ -60,6 +62,7 @@ export function ReportsPage() {
         from: fromDate || undefined,
         to: toDate || undefined,
       });
+      showToast('CSV report download started.', 'success');
     } catch (err) {
       setErrorMessage(
         isApiError(err) ? err.message : 'Unable to download CSV report.',

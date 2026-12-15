@@ -11,6 +11,33 @@ class AppTheme {
   static const double minTouchTarget = 48.0;
   static const double primaryActionHeight = 56.0;
   static const Curve softEase = Cubic(0.22, 1, 0.36, 1);
+  static const Duration motionFast = Duration(milliseconds: 180);
+  static const Duration motionBase = Duration(milliseconds: 220);
+
+  static Duration motionDuration(BuildContext context, Duration duration) {
+    return MediaQuery.disableAnimationsOf(context) ? Duration.zero : duration;
+  }
+
+  /// Responsive horizontal padding: 16dp on <360dp small phones, 20dp on standard
+  /// phones, and centered max-680dp content band on tablets (>=720dp).
+  static double horizontalPadding(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    if (width > 720) return (width - 680) / 2;
+    if (width < 360) return AppSpace.lg;
+    return AppSpace.xl;
+  }
+
+  /// Standard scroll-page padding with safe-area and floating bottom-bar clearance.
+  static EdgeInsets pagePadding(
+    BuildContext context, {
+    bool withBottomNav = false,
+    double top = AppSpace.md,
+  }) {
+    final h = horizontalPadding(context);
+    final bottom =
+        (withBottomNav ? 116.0 : AppSpace.x2) + MediaQuery.paddingOf(context).bottom;
+    return EdgeInsets.fromLTRB(h, top, h, bottom);
+  }
 
   static ThemeData light() {
     final colorScheme = ColorScheme.fromSeed(
@@ -127,6 +154,14 @@ class AppTheme {
         secondaryLabelStyle: AppText.label.copyWith(color: tokens.primaryPillFg),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.pill),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.ink900,
+        contentTextStyle: AppText.bodySm.copyWith(color: Colors.white),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.inner),
         ),
       ),
     );

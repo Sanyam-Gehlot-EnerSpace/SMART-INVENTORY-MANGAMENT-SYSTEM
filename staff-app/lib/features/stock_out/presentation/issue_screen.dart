@@ -260,7 +260,7 @@ class _IssueScreenState extends ConsumerState<IssueScreen> {
       child: Scaffold(
         appBar: AppBar(title: const Text('Issue Stock')),
         body: ListView(
-          padding: const EdgeInsets.all(AppSpace.xl),
+          padding: AppTheme.pagePadding(context),
           children: [
             OfflineBanner(isOffline: isOffline),
             if (isOffline) const SizedBox(height: AppSpace.md),
@@ -298,42 +298,11 @@ class _IssueScreenState extends ConsumerState<IssueScreen> {
               ),
               const SizedBox(height: AppSpace.md),
             ],
-            GlassCard(
-              padding: const EdgeInsets.all(AppSpace.lg),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _codeController,
-                      textInputAction: TextInputAction.search,
-                      onSubmitted: _addByCode,
-                      decoration: InputDecoration(
-                        hintText: 'Enter barcode or SKU',
-                        border: OutlineInputBorder(
-                          borderRadius:
-                              BorderRadius.circular(AppRadius.inner),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpace.sm),
-                  SizedBox(
-                    height: AppTheme.minTouchTarget,
-                    child: FilledButton(
-                      onPressed: _lookingUp
-                          ? null
-                          : () => _addByCode(_codeController.text),
-                      child: _lookingUp
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Text('Add'),
-                    ),
-                  ),
-                ],
-              ),
+            CodeLookupBar(
+              controller: _codeController,
+              actionLabel: 'Add',
+              isLoading: _lookingUp,
+              onSubmit: _addByCode,
             ),
             const SizedBox(height: AppSpace.md),
             if (_lines.isEmpty)
@@ -371,17 +340,18 @@ class _IssueScreenState extends ConsumerState<IssueScreen> {
                             ),
                           ],
                         ),
-                        Row(
+                        Wrap(
+                          spacing: AppSpace.sm,
+                          runSpacing: AppSpace.xs,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             BinChip(code: line.sku),
-                            if (line.available != null) ...[
-                              const SizedBox(width: AppSpace.sm),
+                            if (line.available != null)
                               Text(
                                 'Avail: ${line.available}',
                                 style: AppText.bodySm
                                     .copyWith(color: tokens.textSecondary),
                               ),
-                            ],
                           ],
                         ),
                         const SizedBox(height: AppSpace.md),

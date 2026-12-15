@@ -72,12 +72,17 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     final categories = ref.watch(categoriesProvider).value ?? const [];
     final tokens = context.tokens;
 
+    final hPad = AppTheme.horizontalPadding(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final stackItemMeta =
+        MediaQuery.sizeOf(context).width < 360 && textScale > 1.4;
+
     return Scaffold(
       appBar: AppBar(title: const Text('Inventory')),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
+            padding: EdgeInsets.symmetric(horizontal: hPad),
             child: Column(
               children: [
                 TextField(
@@ -180,7 +185,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   ref.read(inventoryStockProvider.notifier).refresh(),
               child: stockAsync.when(
                 loading: () => ListView(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
+                  padding: AppTheme.pagePadding(context, top: 0),
                   children: const [AppSkeleton(count: 4, height: 84)],
                 ),
                 error: (err, _) => AppErrorState(
@@ -193,6 +198,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 data: (levels) {
                   if (levels.isEmpty) {
                     return ListView(
+                      padding: AppTheme.pagePadding(context, withBottomNav: true),
                       children: [
                         AppEmptyState(
                           icon: Icons.inventory_2_outlined,
@@ -220,11 +226,10 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                       return false;
                     },
                     child: ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpace.xl,
-                        0,
-                        AppSpace.xl,
-                        116,
+                      padding: AppTheme.pagePadding(
+                        context,
+                        withBottomNav: true,
+                        top: 0,
                       ),
                       itemCount: levels.length + (showLoader ? 1 : 0),
                       separatorBuilder: (_, _) =>
@@ -264,6 +269,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     _ItemThumb(imageUrl: item.imageUrl),
                                     const SizedBox(width: AppSpace.md),
@@ -292,38 +298,73 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                                         ],
                                       ),
                                     ),
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.end,
-                                      children: [
-                                        Text(
-                                          item.unitSymbol != null &&
-                                                  item.unitSymbol!.isNotEmpty
-                                              ? '${item.available} ${item.unitSymbol}'
-                                              : '${item.available}',
-                                          style: AppText.h2.copyWith(
-                                            color: tokens.textPrimary,
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
+                                    if (!stackItemMeta) ...[
+                                      const SizedBox(width: AppSpace.sm),
+                                      Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          Text(
+                                            item.unitSymbol != null &&
+                                                    item.unitSymbol!.isNotEmpty
+                                                ? '${item.available} ${item.unitSymbol}'
+                                                : '${item.available}',
+                                            style: AppText.h2.copyWith(
+                                              color: tokens.textPrimary,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
                                           ),
-                                        ),
-                                        const SizedBox(height: AppSpace.xs),
-                                        StatusChip(
-                                          label: item.health.value,
-                                          tone: switch (item.health) {
-                                            StockHealth.healthy =>
-                                              StatusTone.healthy,
-                                            StockHealth.low =>
-                                              StatusTone.warning,
-                                            StockHealth.out =>
-                                              StatusTone.critical,
-                                          },
-                                        ),
-                                      ],
-                                    ),
+                                          const SizedBox(height: AppSpace.xs),
+                                          StatusChip(
+                                            label: item.health.value,
+                                            tone: switch (item.health) {
+                                              StockHealth.healthy =>
+                                                StatusTone.healthy,
+                                              StockHealth.low =>
+                                                StatusTone.warning,
+                                              StockHealth.out =>
+                                                StatusTone.critical,
+                                            },
+                                          ),
+                                        ],
+                                      ),
+                                    ],
                                   ],
                                 ),
+                                if (stackItemMeta) ...[
+                                  const SizedBox(height: AppSpace.sm),
+                                  Wrap(
+                                    spacing: AppSpace.sm,
+                                    runSpacing: AppSpace.xs,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        item.unitSymbol != null &&
+                                                item.unitSymbol!.isNotEmpty
+                                            ? '${item.available} ${item.unitSymbol}'
+                                            : '${item.available}',
+                                        style: AppText.h2.copyWith(
+                                          color: tokens.textPrimary,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                      StatusChip(
+                                        label: item.health.value,
+                                        tone: switch (item.health) {
+                                          StockHealth.healthy =>
+                                            StatusTone.healthy,
+                                          StockHealth.low => StatusTone.warning,
+                                          StockHealth.out => StatusTone.critical,
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                ],
                                 if (ratio != null) ...[
                                   const SizedBox(height: AppSpace.md),
                                   SegmentedPillBar(

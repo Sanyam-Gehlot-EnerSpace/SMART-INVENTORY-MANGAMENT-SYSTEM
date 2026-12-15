@@ -230,13 +230,15 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     final tokens = context.tokens;
     final location = ref.watch(authControllerProvider).selectedLocation;
     final isOffline = ref.watch(isOfflineProvider);
+    final textScale =
+        (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 2.0);
 
     return AppBackdrop(
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Receive Stock'),
           bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(32),
+            preferredSize: Size.fromHeight(32 * textScale),
             child: Padding(
               padding: const EdgeInsets.only(bottom: AppSpace.sm),
               child: Text(
@@ -247,7 +249,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
           ),
         ),
         body: ListView(
-          padding: const EdgeInsets.all(AppSpace.xl),
+          padding: AppTheme.pagePadding(context),
           children: [
             OfflineBanner(isOffline: isOffline),
             if (isOffline) const SizedBox(height: AppSpace.md),
@@ -257,13 +259,18 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      location.name,
-                      style: AppText.body.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: tokens.textPrimary,
+                    Expanded(
+                      child: Text(
+                        location.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.body.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: tokens.textPrimary,
+                        ),
                       ),
                     ),
+                    const SizedBox(width: AppSpace.sm),
                     BinChip(code: location.code),
                   ],
                 ),
@@ -305,43 +312,11 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
               const SizedBox(height: AppSpace.md),
             ],
             if (!_reviewStep) ...[
-              GlassCard(
-                padding: const EdgeInsets.all(AppSpace.lg),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _codeController,
-                        textInputAction: TextInputAction.search,
-                        onSubmitted: _addByCode,
-                        decoration: InputDecoration(
-                          hintText: 'Enter barcode or SKU',
-                          border: OutlineInputBorder(
-                            borderRadius:
-                                BorderRadius.circular(AppRadius.inner),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpace.sm),
-                    SizedBox(
-                      height: AppTheme.minTouchTarget,
-                      child: FilledButton(
-                        onPressed: _lookingUp
-                            ? null
-                            : () => _addByCode(_codeController.text),
-                        child: _lookingUp
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Text('Add'),
-                      ),
-                    ),
-                  ],
-                ),
+              CodeLookupBar(
+                controller: _codeController,
+                actionLabel: 'Add',
+                isLoading: _lookingUp,
+                onSubmit: _addByCode,
               ),
               const SizedBox(height: AppSpace.md),
               if (_lines.isEmpty)
@@ -381,44 +356,50 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                           ),
                           BinChip(code: line.sku),
                           const SizedBox(height: AppSpace.md),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              if (_bins.isNotEmpty)
-                                DropdownButton<String?>(
-                                  value: _bins.any((b) => b.id == line.binId)
-                                      ? line.binId
-                                      : null,
-                                  hint: const Text('Bin (optional)'),
-                                  items: [
-                                    const DropdownMenuItem<String?>(
-                                      value: null,
-                                      child: Text('No bin'),
-                                    ),
-                                    ..._bins.map(
-                                      (b) => DropdownMenuItem<String?>(
-                                        value: b.id,
-                                        child: Text(b.code, style: AppText.mono),
+                          SizedBox(
+                            width: double.infinity,
+                            child: Wrap(
+                              spacing: AppSpace.md,
+                              runSpacing: AppSpace.sm,
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (_bins.isNotEmpty)
+                                  DropdownButton<String?>(
+                                    value: _bins.any((b) => b.id == line.binId)
+                                        ? line.binId
+                                        : null,
+                                    hint: const Text('Bin (optional)'),
+                                    items: [
+                                      const DropdownMenuItem<String?>(
+                                        value: null,
+                                        child: Text('No bin'),
                                       ),
-                                    ),
-                                  ],
-                                  onChanged: (val) => setState(() {
-                                    line.binId = val;
-                                    line.binCode = _bins
-                                        .where((b) => b.id == val)
-                                        .firstOrNull
-                                        ?.code;
-                                  }),
-                                )
-                              else
-                                const SizedBox.shrink(),
-                              QtyStepper(
-                                value: line.qty,
-                                min: 1,
-                                unitSymbol: line.unitSymbol,
-                                onChanged: (v) => setState(() => line.qty = v),
-                              ),
-                            ],
+                                      ..._bins.map(
+                                        (b) => DropdownMenuItem<String?>(
+                                          value: b.id,
+                                          child:
+                                              Text(b.code, style: AppText.mono),
+                                        ),
+                                      ),
+                                    ],
+                                    onChanged: (val) => setState(() {
+                                      line.binId = val;
+                                      line.binCode = _bins
+                                          .where((b) => b.id == val)
+                                          .firstOrNull
+                                          ?.code;
+                                    }),
+                                  ),
+                                QtyStepper(
+                                  value: line.qty,
+                                  min: 1,
+                                  unitSymbol: line.unitSymbol,
+                                  onChanged: (v) =>
+                                      setState(() => line.qty = v),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
@@ -461,6 +442,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                                     .copyWith(color: tokens.textPrimary),
                               ),
                             ),
+                            const SizedBox(width: AppSpace.sm),
                             Text(
                               '+${l.qty}${l.unitSymbol != null ? ' ${l.unitSymbol}' : ''}',
                               style: AppText.mono
