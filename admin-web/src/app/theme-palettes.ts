@@ -73,7 +73,7 @@ export const THEME_PALETTES: ThemePaletteDefinition[] = [
     lightAccent: '#334155',
     darkCanvasStart: '#0F141C',
     darkCanvasEnd: '#1E293B',
-    darkAccent: '#94A3B8',
+    darkAccent: '#A2B1C6',
   },
 ];
 
