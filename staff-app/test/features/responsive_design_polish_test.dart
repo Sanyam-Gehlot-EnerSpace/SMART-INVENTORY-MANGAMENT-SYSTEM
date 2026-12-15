@@ -296,12 +296,12 @@ void main() {
   });
 
   testWidgets(
-      'FloatingPillNavBar displays full active tab label at 360dp phone width',
+      'FloatingPillNavBar is icons-only with dock magnifier (1.4x selected, 1.15x neighbour), semantics, tooltips, and drag support',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    final tabs = const [
+    const tabs = [
       ShellTab(
           icon: Icons.home_outlined, activeIcon: Icons.home_rounded, label: 'Home'),
       ShellTab(
@@ -322,27 +322,64 @@ void main() {
           label: 'Profile'),
     ];
 
-    for (final index in [0, 1, 3, 4]) {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.light(),
-          home: MediaQuery(
-            data: const MediaQueryData(size: Size(360, 800)),
-            child: Scaffold(
-              body: const SizedBox.expand(),
-              bottomNavigationBar: FloatingPillNavBar(
-                currentIndex: index,
-                tabs: tabs,
-                onSelect: (_) {},
-              ),
+    int? selectedByDrag;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: MediaQuery(
+          data: const MediaQueryData(size: Size(360, 800)),
+          child: Scaffold(
+            body: const SizedBox.expand(),
+            bottomNavigationBar: FloatingPillNavBar(
+              currentIndex: 0,
+              tabs: tabs,
+              onSelect: (index) => selectedByDrag = index,
             ),
           ),
         ),
-      );
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      expect(find.text(tabs[index].label), findsOneWidget);
-      expect(tester.takeException(), isNull);
+    final navFinder = find.byType(FloatingPillNavBar);
+    expect(navFinder, findsOneWidget);
+    // Icons only: no visible Text labels rendered inside nav bar.
+    expect(find.descendant(of: navFinder, matching: find.byType(Text)), findsNothing);
+    // No BackdropFilter anywhere in nav bar.
+    expect(find.descendant(of: navFinder, matching: find.byType(BackdropFilter)), findsNothing);
+
+    // Tooltips and Semantics preserved for all 5 slots.
+    for (final tab in tabs) {
+      expect(
+        find.descendant(of: navFinder, matching: find.bySemanticsLabel(tab.label)),
+        findsAtLeastNWidgets(1),
+      );
+      expect(
+        find.descendant(of: navFinder, matching: find.byTooltip(tab.label)),
+        findsOneWidget,
+      );
     }
+
+    // Selected slot (0) scales to 1.4x, neighbour (1) scales to 1.15x, slot 3 stays 1.0x.
+    final scales = tester
+        .widgetList<AnimatedScale>(
+          find.descendant(of: navFinder, matching: find.byType(AnimatedScale)),
+        )
+        .map((w) => w.scale)
+        .toList();
+    expect(scales[0], closeTo(1.4, 0.01));
+    expect(scales[1], closeTo(1.15, 0.01));
+    expect(scales[2], closeTo(1.0, 0.01));
+
+    // Drag across the bar from left to right selects Profile (4).
+    final rect = tester.getRect(navFinder);
+    await tester.dragFrom(
+      Offset(rect.left + 40, rect.center.dy),
+      Offset(rect.width - 80, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(selectedByDrag, 4);
+    expect(tester.takeException(), isNull);
   });
 }
