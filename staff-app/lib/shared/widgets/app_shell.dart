@@ -77,9 +77,14 @@ class FloatingPillNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final isCompact = MediaQuery.sizeOf(context).width < 360;
-    final sidePadding = isCompact ? AppSpace.md : AppSpace.xl;
-    final centerGap = isCompact ? 56.0 : 68.0;
+    final width = MediaQuery.sizeOf(context).width;
+    final isUltraCompact = width < 340;
+    final isTight = width < 390;
+    final sidePadding = isUltraCompact
+        ? AppSpace.sm
+        : (isTight ? AppSpace.md : AppSpace.xl);
+    final innerHorizontalPad = isTight ? 6.0 : AppSpace.sm;
+    final centerGap = isUltraCompact ? 48.0 : (isTight ? 52.0 : 68.0);
 
     return SafeArea(
       top: false,
@@ -89,8 +94,8 @@ class FloatingPillNavBar extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpace.sm,
+            padding: EdgeInsets.symmetric(
+              horizontal: innerHorizontalPad,
               vertical: AppSpace.sm,
             ),
             decoration: BoxDecoration(
@@ -100,43 +105,98 @@ class FloatingPillNavBar extends StatelessWidget {
               boxShadow: AppShadow.float,
             ),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Flexible(
-                  fit: FlexFit.loose,
-                  child: _NavSlot(
-                    tab: tabs[0],
-                    selected: currentIndex == 0,
-                    compact: isCompact,
-                    onTap: () => onSelect(0),
-                  ),
-                ),
-                Flexible(
-                  fit: FlexFit.loose,
-                  child: _NavSlot(
-                    tab: tabs[1],
-                    selected: currentIndex == 1,
-                    compact: isCompact,
-                    onTap: () => onSelect(1),
+                Expanded(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      if (currentIndex == 0)
+                        Flexible(
+                          fit: FlexFit.loose,
+                          child: _NavSlot(
+                            tab: tabs[0],
+                            selected: true,
+                            compact: isUltraCompact,
+                            tight: isTight,
+                            onTap: () => onSelect(0),
+                          ),
+                        )
+                      else
+                        _NavSlot(
+                          tab: tabs[0],
+                          selected: false,
+                          compact: isUltraCompact,
+                          tight: isTight,
+                          onTap: () => onSelect(0),
+                        ),
+                      const SizedBox(width: AppSpace.xs),
+                      if (currentIndex == 1)
+                        Flexible(
+                          fit: FlexFit.loose,
+                          child: _NavSlot(
+                            tab: tabs[1],
+                            selected: true,
+                            compact: isUltraCompact,
+                            tight: isTight,
+                            onTap: () => onSelect(1),
+                          ),
+                        )
+                      else
+                        _NavSlot(
+                          tab: tabs[1],
+                          selected: false,
+                          compact: isUltraCompact,
+                          tight: isTight,
+                          onTap: () => onSelect(1),
+                        ),
+                    ],
                   ),
                 ),
                 SizedBox(width: centerGap),
-                Flexible(
-                  fit: FlexFit.loose,
-                  child: _NavSlot(
-                    tab: tabs[3],
-                    selected: currentIndex == 3,
-                    compact: isCompact,
-                    onTap: () => onSelect(3),
-                  ),
-                ),
-                Flexible(
-                  fit: FlexFit.loose,
-                  child: _NavSlot(
-                    tab: tabs[4],
-                    selected: currentIndex == 4,
-                    compact: isCompact,
-                    onTap: () => onSelect(4),
+                Expanded(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      if (currentIndex == 3)
+                        Flexible(
+                          fit: FlexFit.loose,
+                          child: _NavSlot(
+                            tab: tabs[3],
+                            selected: true,
+                            compact: isUltraCompact,
+                            tight: isTight,
+                            onTap: () => onSelect(3),
+                          ),
+                        )
+                      else
+                        _NavSlot(
+                          tab: tabs[3],
+                          selected: false,
+                          compact: isUltraCompact,
+                          tight: isTight,
+                          onTap: () => onSelect(3),
+                        ),
+                      const SizedBox(width: AppSpace.xs),
+                      if (currentIndex == 4)
+                        Flexible(
+                          fit: FlexFit.loose,
+                          child: _NavSlot(
+                            tab: tabs[4],
+                            selected: true,
+                            compact: isUltraCompact,
+                            tight: isTight,
+                            onTap: () => onSelect(4),
+                          ),
+                        )
+                      else
+                        _NavSlot(
+                          tab: tabs[4],
+                          selected: false,
+                          compact: isUltraCompact,
+                          tight: isTight,
+                          onTap: () => onSelect(4),
+                        ),
+                    ],
                   ),
                 ),
               ],
@@ -160,12 +220,14 @@ class _NavSlot extends StatelessWidget {
     required this.tab,
     required this.selected,
     required this.compact,
+    required this.tight,
     required this.onTap,
   });
 
   final ShellTab tab;
   final bool selected;
   final bool compact;
+  final bool tight;
   final VoidCallback onTap;
 
   @override
@@ -190,7 +252,7 @@ class _NavSlot extends StatelessWidget {
             minWidth: AppTheme.minTouchTarget,
           ),
           padding: EdgeInsets.symmetric(
-            horizontal: showLabel ? AppSpace.md : AppSpace.sm,
+            horizontal: showLabel ? (tight ? 9.0 : AppSpace.md) : AppSpace.sm,
             vertical: AppSpace.sm,
           ),
           decoration: BoxDecoration(
@@ -199,21 +261,25 @@ class _NavSlot extends StatelessWidget {
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
                 selected ? tab.activeIcon : tab.icon,
-                size: 20,
+                size: tight && showLabel ? 18 : 20,
                 color: selected ? tokens.primaryPillFg : tokens.textSecondary,
               ),
               if (showLabel) ...[
-                const SizedBox(width: 6),
+                SizedBox(width: tight ? 4 : 6),
                 Flexible(
-                  child: Text(
-                    tab.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.fade,
-                    softWrap: false,
-                    style: AppText.label.copyWith(color: tokens.primaryPillFg),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      tab.label,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: AppText.label.copyWith(color: tokens.primaryPillFg),
+                    ),
                   ),
                 ),
               ],

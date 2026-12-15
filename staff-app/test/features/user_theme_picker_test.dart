@@ -3,12 +3,15 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:staff_app/core/models/location.dart';
 import 'package:staff_app/core/network/api_exception.dart';
+import 'package:staff_app/core/storage/app_database.dart';
+import 'package:staff_app/core/storage/draft_repository.dart';
 import 'package:staff_app/core/storage/token_storage.dart';
 import 'package:staff_app/core/theme/app_theme.dart';
 import 'package:staff_app/core/theme/app_theme_palette.dart';
@@ -256,5 +259,55 @@ void main() {
       container.read(settingsControllerProvider).palette,
       UserTheme.lavender,
     );
+  });
+
+  test('SettingsController persists ThemeMode, palette, glove mode, and haptics locally',
+      () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    final firstContainer = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        settingsDraftRepositoryProvider.overrideWith(
+          (ref) => ref.watch(draftRepositoryProvider),
+        ),
+        authControllerProvider.overrideWith(_TestAuthController.new),
+      ],
+    );
+    addTearDown(firstContainer.dispose);
+
+    final notifier = firstContainer.read(settingsControllerProvider.notifier);
+    notifier.setThemeMode(ThemeMode.dark);
+    notifier.setPalette(UserTheme.teal);
+    notifier.setGloveMode(true);
+    notifier.setHapticsEnabled(false);
+
+    // Allow async SQLite save to complete before simulating fresh launch.
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    final secondContainer = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        settingsDraftRepositoryProvider.overrideWith(
+          (ref) => ref.watch(draftRepositoryProvider),
+        ),
+        authControllerProvider.overrideWith(_TestAuthController.new),
+      ],
+    );
+    addTearDown(() {
+      AppTheme.hapticsEnabled = true;
+      secondContainer.dispose();
+    });
+
+    await secondContainer
+        .read(settingsControllerProvider.notifier)
+        .loadLocalPreferences();
+    final restored = secondContainer.read(settingsControllerProvider);
+    expect(restored.themeMode, ThemeMode.dark);
+    expect(restored.palette, UserTheme.teal);
+    expect(restored.gloveMode, isTrue);
+    expect(restored.hapticsEnabled, isFalse);
+    expect(AppTheme.hapticsEnabled, isFalse);
   });
 }

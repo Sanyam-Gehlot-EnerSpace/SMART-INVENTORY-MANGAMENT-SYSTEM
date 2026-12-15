@@ -152,12 +152,10 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                       ),
                       if (categories.isNotEmpty) ...[
                         const SizedBox(width: AppSpace.sm),
-                        _HealthFilterChip(
-                          label: 'All Categories',
-                          selected: queryState.categoryId == null,
-                          onTap: () => ref
-                              .read(inventoryQueryProvider.notifier)
-                              .setCategory(null),
+                        Container(
+                          width: 1,
+                          height: 22,
+                          color: tokens.cardBorder,
                         ),
                         ...categories.map(
                           (cat) => Padding(
@@ -167,7 +165,11 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                               selected: queryState.categoryId == cat.id,
                               onTap: () => ref
                                   .read(inventoryQueryProvider.notifier)
-                                  .setCategory(cat.id),
+                                  .setCategory(
+                                    queryState.categoryId == cat.id
+                                        ? null
+                                        : cat.id,
+                                  ),
                             ),
                           ),
                         ),

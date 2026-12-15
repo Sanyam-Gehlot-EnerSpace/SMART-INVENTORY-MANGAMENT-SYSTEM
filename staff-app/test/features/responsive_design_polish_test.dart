@@ -294,4 +294,55 @@ void main() {
     expect(resolvedHorizontalPadding, 60.0);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+      'FloatingPillNavBar displays full active tab label at 360dp phone width',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final tabs = const [
+      ShellTab(
+          icon: Icons.home_outlined, activeIcon: Icons.home_rounded, label: 'Home'),
+      ShellTab(
+          icon: Icons.checklist_outlined,
+          activeIcon: Icons.checklist_rounded,
+          label: 'Tasks'),
+      ShellTab(
+          icon: Icons.qr_code_scanner_outlined,
+          activeIcon: Icons.qr_code_scanner_rounded,
+          label: 'Scan'),
+      ShellTab(
+          icon: Icons.inventory_2_outlined,
+          activeIcon: Icons.inventory_2_rounded,
+          label: 'Inventory'),
+      ShellTab(
+          icon: Icons.person_outline_rounded,
+          activeIcon: Icons.person_rounded,
+          label: 'Profile'),
+    ];
+
+    for (final index in [0, 1, 3, 4]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: MediaQuery(
+            data: const MediaQueryData(size: Size(360, 800)),
+            child: Scaffold(
+              body: const SizedBox.expand(),
+              bottomNavigationBar: FloatingPillNavBar(
+                currentIndex: index,
+                tabs: tabs,
+                onSelect: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(tabs[index].label), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
 }
