@@ -147,7 +147,7 @@ The base URL comes from env only; never hard-code it.
 Role = 'ADMIN'|'STAFF'
 UserStatus = 'ACTIVE'|'INACTIVE'|'BLOCKED'|'LOCKED'
 Permissions { viewCost, editItems, createTransfers, exportData, printLabels, approveSmallAdjustments: boolean; approvalLimitQty: number }
-User { id, name, email, phone?, role, status, mustChangePassword, permissions, locationIds: string[] }
+User { id, name, email, phone?, role, status, mustChangePassword, twoFactorEnabled, permissions, locationIds: string[] }
 Location { id, name, code, type:'WAREHOUSE'|'STORE'|'DAMAGE'|'QUARANTINE', active, allowNegative }
 Bin { id, locationId, code }
 Category { id, name, parentId? }   Brand { id, name }   Unit { id, name, symbol }
@@ -166,6 +166,10 @@ Transfer { id, number, fromLocationId, toLocationId, status:'PENDING_APPROVAL'|'
 Task { id, type:'RECEIVE_TRANSFER'|'FIX_REQUEST', refId, title, locationId, itemCount, priority:'NORMAL'|'HIGH', createdAt }
 Notification { id, type:'LOW_STOCK'|'REQUEST_PENDING'|'REQUEST_DECIDED'|'TRANSFER_INCOMING'|'TRANSFER_MISMATCH'|'MANUAL_RECEIPT', title, body, refType?, refId?, read, createdAt }
 ReasonCode { code, label, appliesTo: string[] }
+CsvImportRowError { row, sku?, field, message }
+CsvImportPreviewRow { row, sku, name, barcode?, categoryId, categoryName, brandId?, brandName?, unitId, unitSymbol, costPrice?, sellingPrice? }
+CsvImportPreviewResult { totalRows, validCount, errorCount, validRows: CsvImportPreviewRow[], errors: CsvImportRowError[] }
+CsvImportCommitResult { createdCount, items: Item[] }
 Settings { transferApprovalQty, adjustmentApprovalQty, photoRequiredAboveQty, reasonCodes: ReasonCode[] }
 DashboardSummary { stockValue, skuCount, health:{healthy,low,out}, pendingApprovals, movementsByDay:{date,inQty,outQty}[] /*last 7 days incl. today, company TZ else UTC*/, lowStock: StockLevel[] /*max 10*/ }
 ```
@@ -175,9 +179,13 @@ DashboardSummary { stockValue, skuCount, health:{healthy,low,out}, pendingApprov
 | Method and path | Who | Body / query → result |
 |---|---|---|
 | GET `/health` | public | → `{status:'ok'}` |
-| POST `/auth/login` | public | `{identifier /*email or phone*/, password}` → `{accessToken, refreshToken?, user}` |
+| POST `/auth/login` | public | `{identifier /*email or phone*/, password}` → `{accessToken, refreshToken?, user}` or `{requiresTwoFactor:true, challengeToken}` |
+| POST `/auth/login/2fa` | public | `{challengeToken, code}` → `{accessToken, refreshToken?, user}` |
 | POST `/auth/refresh`, `/auth/logout` | A S | web: no body (cookie); mobile: `{refreshToken}` → tokens / 204 |
 | GET `/auth/me` | A S | → `User` |
+| POST `/auth/2fa/setup` | A S | → `{secret, otpauthUri}` |
+| POST `/auth/2fa/enable` | A S | `{code}` → `{enabled:true, backupCodes:string[]}` |
+| POST `/auth/2fa/disable` | A S | `{password, code}` → 204 |
 | POST `/auth/change-password` | A S | `{currentPassword,newPassword}` → 204 |
 | GET POST `/users`; GET PATCH `/users/{id}` | A | `User` fields; POST adds `tempPassword` |
 | POST `/users/{id}/reset-password`, `/users/{id}/force-logout` | A | → `{tempPassword}` / 204 |
@@ -186,6 +194,9 @@ DashboardSummary { stockValue, skuCount, health:{healthy,low,out}, pendingApprov
 | GET `/items`, `/items/{id}` | A S | `?q&categoryId&archived` |
 | GET `/items/lookup?code=` | A S | barcode or SKU → `Item & {stock: StockLevel[]}` |
 | POST `/items`, PATCH `/items/{id}` | A P(editItems) | `Item` (archive via `archived`) |
+| POST `/items/{id}/barcode` | A P(editItems) | → `Item` (assigns generated EAN-13 barcode when absent) |
+| POST `/items/import/preview` | A | `{csv}` → `CsvImportPreviewResult` |
+| POST `/items/import` | A | `{csv}` (`Idempotency-Key`) → `CsvImportCommitResult` |
 | PUT `/items/{id}/reorder-rules` | A | `{rules: ReorderRule[]}` |
 | GET `/stock` | A S | `?locationId&itemId&categoryId&health` → `StockLevel[]` |
 | GET `/stock/movements` | A S(own) | `?itemId&locationId&type&from&to` → `Movement[]` |

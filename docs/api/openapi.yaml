@@ -95,7 +95,6 @@ paths:
                 properties:
                   data:
                     type: object
-                    required: [accessToken, user]
                     properties:
                       accessToken:
                         type: string
@@ -106,12 +105,165 @@ paths:
                         example: rt_9c4b1e72f03a4b88a123456789abcdef
                       user:
                         $ref: "#/components/schemas/User"
+                      requiresTwoFactor:
+                        type: boolean
+                        example: false
+                      challengeToken:
+                        type: string
+                        description: Present when requiresTwoFactor is true
         "401":
           $ref: "#/components/responses/UnauthorizedError"
         "423":
           $ref: "#/components/responses/AccountLockedError"
         "429":
           $ref: "#/components/responses/RateLimitedError"
+
+  /auth/login/2fa:
+    post:
+      tags: [Auth]
+      summary: Complete two-factor login with TOTP or backup code
+      operationId: verifyTwoFactorLogin
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/XClientHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challengeToken, code]
+              additionalProperties: false
+              properties:
+                challengeToken:
+                  type: string
+                code:
+                  type: string
+                  minLength: 6
+                  maxLength: 32
+                  example: "123456"
+      responses:
+        "200":
+          description: Authenticated user and tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [accessToken, user]
+                    properties:
+                      accessToken:
+                        type: string
+                      refreshToken:
+                        type: string
+                      user:
+                        $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "423":
+          $ref: "#/components/responses/AccountLockedError"
+        "429":
+          $ref: "#/components/responses/RateLimitedError"
+
+  /auth/2fa/setup:
+    post:
+      tags: [Auth]
+      summary: Begin two-factor authenticator setup
+      operationId: setupTwoFactor
+      responses:
+        "200":
+          description: Pending TOTP secret and otpauth URI
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [secret, otpauthUri]
+                    properties:
+                      secret:
+                        type: string
+                      otpauthUri:
+                        type: string
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /auth/2fa/enable:
+    post:
+      tags: [Auth]
+      summary: Verify authenticator code and enable 2FA
+      operationId: enableTwoFactor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              additionalProperties: false
+              properties:
+                code:
+                  type: string
+                  minLength: 6
+                  maxLength: 12
+                  example: "123456"
+      responses:
+        "200":
+          description: Two-factor enabled with single-use backup codes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [enabled, backupCodes]
+                    properties:
+                      enabled:
+                        type: boolean
+                      backupCodes:
+                        type: array
+                        items:
+                          type: string
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /auth/2fa/disable:
+    post:
+      tags: [Auth]
+      summary: Disable two-factor authentication
+      operationId: disableTwoFactor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, code]
+              additionalProperties: false
+              properties:
+                password:
+                  type: string
+                  format: password
+                code:
+                  type: string
+                  minLength: 6
+                  maxLength: 32
+      responses:
+        "204":
+          description: Two-factor disabled
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
 
   /auth/refresh:
     post:
@@ -908,6 +1060,64 @@ paths:
         "409":
           $ref: "#/components/responses/ConflictError"
 
+  /items/import/preview:
+    post:
+      tags: [Items]
+      summary: Preview and validate bulk CSV item import (admin only)
+      operationId: previewItemsImport
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CsvImportInput"
+      responses:
+        "200":
+          description: Parsed rows and row-level validation errors
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/CsvImportPreviewResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /items/import:
+    post:
+      tags: [Items]
+      summary: Commit bulk CSV item import atomically (admin only)
+      operationId: commitItemsImport
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CsvImportInput"
+      responses:
+        "201":
+          description: Items imported
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/CsvImportCommitResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
   /items/lookup:
     get:
       tags: [Items]
@@ -1028,6 +1238,32 @@ paths:
           $ref: "#/components/responses/ForbiddenError"
         "404":
           $ref: "#/components/responses/NotFoundError"
+
+  /items/{id}/barcode:
+    post:
+      tags: [Items]
+      summary: Generate and assign a barcode to an item missing one
+      operationId: generateItemBarcode
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      responses:
+        "200":
+          description: Item with assigned barcode
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Item"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
 
   /stock:
     get:
@@ -2272,6 +2508,7 @@ components:
         - role
         - status
         - mustChangePassword
+        - twoFactorEnabled
         - permissions
         - locationIds
       properties:
@@ -2294,6 +2531,9 @@ components:
         status:
           $ref: "#/components/schemas/UserStatus"
         mustChangePassword:
+          type: boolean
+          example: false
+        twoFactorEnabled:
           type: boolean
           example: false
         permissions:
@@ -2513,6 +2753,91 @@ components:
         archived:
           type: boolean
           example: false
+
+    CsvImportInput:
+      type: object
+      required: [csv]
+      additionalProperties: false
+      properties:
+        csv:
+          type: string
+          minLength: 1
+          maxLength: 2000000
+
+    CsvImportRowError:
+      type: object
+      required: [row, field, message]
+      properties:
+        row:
+          type: integer
+        sku:
+          type: string
+        field:
+          type: string
+        message:
+          type: string
+
+    CsvImportPreviewRow:
+      type: object
+      required: [row, sku, name, categoryId, categoryName, unitId, unitSymbol]
+      properties:
+        row:
+          type: integer
+        sku:
+          type: string
+        name:
+          type: string
+        barcode:
+          type: string
+        categoryId:
+          type: string
+          format: uuid
+        categoryName:
+          type: string
+        brandId:
+          type: string
+          format: uuid
+        brandName:
+          type: string
+        unitId:
+          type: string
+          format: uuid
+        unitSymbol:
+          type: string
+        costPrice:
+          type: string
+        sellingPrice:
+          type: string
+
+    CsvImportPreviewResult:
+      type: object
+      required: [totalRows, validCount, errorCount, validRows, errors]
+      properties:
+        totalRows:
+          type: integer
+        validCount:
+          type: integer
+        errorCount:
+          type: integer
+        validRows:
+          type: array
+          items:
+            $ref: "#/components/schemas/CsvImportPreviewRow"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/CsvImportRowError"
+
+    CsvImportCommitResult:
+      type: object
+      required: [createdCount, items]
+      properties:
+        createdCount:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Item"
 
     CreateItemInput:
       type: object
