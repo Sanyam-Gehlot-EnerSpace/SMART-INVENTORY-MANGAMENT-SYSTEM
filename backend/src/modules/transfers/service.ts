@@ -17,7 +17,7 @@ import {
 import type { ActorMeta } from '../master-data/service.js';
 import { getSettings } from '../settings/service.js';
 import { allocateLocationStock } from '../stock/allocation.js';
-import { postMovement, type PostMovementLine } from '../stock/service.js';
+import { evaluateLowStockAlerts, postMovement, type PostMovementLine } from '../stock/service.js';
 import * as repo from './repo.js';
 import { serializeTransfer } from './serializer.js';
 
@@ -362,6 +362,10 @@ export async function createTransfer(
         allowNegative: fromLoc.allowNegative,
       });
     }
+    await evaluateLowStockAlerts(
+      tx,
+      mergedLines.map((line) => ({ itemId: line.itemId, locationId: fromLocationId })),
+    );
   } else {
     const movementLines: PostMovementLine[] = [];
     for (const line of mergedLines) {

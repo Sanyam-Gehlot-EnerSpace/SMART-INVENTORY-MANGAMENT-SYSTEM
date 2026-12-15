@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +10,7 @@ import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../shared/widgets/widgets.dart';
+import '../../alerts/data/alerts_repository.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../tasks/domain/task_item.dart';
 import 'home_controller.dart';
@@ -24,6 +27,11 @@ class HomeScreen extends ConsumerWidget {
       authControllerProvider.select((s) => s.selectedLocation),
     );
     final homeAsync = ref.watch(homeControllerProvider);
+    final unreadState = ref.watch(alertsUnreadControllerProvider);
+    final homeUnread = homeAsync.value?.alerts.where((a) => !a.read).length ?? 0;
+    final badgeCount = unreadState.unreadCount > homeUnread
+        ? unreadState.unreadCount
+        : homeUnread;
     final tokens = context.tokens;
 
     final firstName = (userName ?? 'Staff').split(' ').first;
@@ -63,13 +71,29 @@ class HomeScreen extends ConsumerWidget {
         actions: [
           IconButton(
             tooltip: 'Alerts',
-            icon: const Icon(Icons.notifications_outlined),
-            onPressed: () => context.push('/alerts'),
+            icon: Badge.count(
+              count: badgeCount,
+              isLabelVisible: badgeCount > 0,
+              child: const Icon(Icons.notifications_outlined),
+            ),
+            onPressed: () async {
+              await context.push('/alerts');
+              if (context.mounted) {
+                unawaited(
+                  ref.read(alertsUnreadControllerProvider.notifier).pollNow(),
+                );
+              }
+            },
           ),
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: () => ref.read(homeControllerProvider.notifier).refresh(),
+        onRefresh: () async {
+          await Future.wait([
+            ref.read(homeControllerProvider.notifier).refresh(),
+            ref.read(alertsUnreadControllerProvider.notifier).pollNow(),
+          ]);
+        },
         child: ListView(
           padding: AppTheme.pagePadding(
             context,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,10 +8,12 @@ import '../../core/network/connectivity_provider.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../features/alerts/data/alerts_repository.dart';
+import '../../features/alerts/domain/app_notification.dart';
 import 'app_backdrop.dart';
 import 'offline_banner.dart';
 
-class AppShell extends ConsumerWidget {
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({
     super.key,
     required this.navigationShell,
@@ -19,6 +23,12 @@ class AppShell extends ConsumerWidget {
   final StatefulNavigationShell navigationShell;
   final bool? isOffline;
 
+  @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell>
+    with WidgetsBindingObserver {
   static const _tabs = [
     ShellTab(icon: Icons.home_outlined, activeIcon: Icons.home_rounded, label: 'Home'),
     ShellTab(icon: Icons.checklist_outlined, activeIcon: Icons.checklist_rounded, label: 'Tasks'),
@@ -27,17 +37,47 @@ class AppShell extends ConsumerWidget {
     ShellTab(icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded, label: 'Profile'),
   ];
 
+  Timer? _pollTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _pollTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) {
+        unawaited(ref.read(alertsUnreadControllerProvider.notifier).pollNow());
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(ref.read(alertsUnreadControllerProvider.notifier).pollNow());
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
   void _onTap(int index) {
     AppTheme.hapticTap();
-    navigationShell.goBranch(
+    widget.navigationShell.goBranch(
       index,
-      initialLocation: index == navigationShell.currentIndex,
+      initialLocation: index == widget.navigationShell.currentIndex,
     );
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final bool offline = isOffline ?? (ref.watch(isOfflineProvider) == true);
+  Widget build(BuildContext context) {
+    final bool offline = widget.isOffline ?? (ref.watch(isOfflineProvider) == true);
+    final bannerAlert = ref.watch(
+      alertsUnreadControllerProvider.select((s) => s.bannerAlert),
+    );
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return AppBackdrop(
       child: Scaffold(
@@ -45,16 +85,115 @@ class AppShell extends ConsumerWidget {
         body: Column(
           children: [
             OfflineBanner(isOffline: offline),
-            Expanded(child: navigationShell),
+            if (bannerAlert != null)
+              _InAppAlertBanner(
+                alert: bannerAlert,
+                onTap: () {
+                  ref
+                      .read(alertsUnreadControllerProvider.notifier)
+                      .dismissBanner();
+                  context.push('/alerts');
+                },
+                onDismiss: () => ref
+                    .read(alertsUnreadControllerProvider.notifier)
+                    .dismissBanner(),
+              ),
+            Expanded(child: widget.navigationShell),
           ],
         ),
         bottomNavigationBar: keyboardOpen
             ? null
             : FloatingPillNavBar(
                 tabs: _tabs,
-                currentIndex: navigationShell.currentIndex,
+                currentIndex: widget.navigationShell.currentIndex,
                 onSelect: _onTap,
               ),
+      ),
+    );
+  }
+}
+
+class _InAppAlertBanner extends StatelessWidget {
+  const _InAppAlertBanner({
+    required this.alert,
+    required this.onTap,
+    required this.onDismiss,
+  });
+
+  final AppNotification alert;
+  final VoidCallback onTap;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpace.lg,
+          AppSpace.xs,
+          AppSpace.lg,
+          AppSpace.xs,
+        ),
+        child: Material(
+          color: tokens.primaryPillBg,
+          borderRadius: BorderRadius.circular(AppRadius.inner),
+          elevation: 4,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(AppRadius.inner),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpace.md,
+                vertical: AppSpace.sm,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.notifications_active_rounded,
+                    size: 18,
+                    color: tokens.primaryPillFg,
+                  ),
+                  const SizedBox(width: AppSpace.sm),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          alert.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.label.copyWith(
+                            color: tokens.primaryPillFg,
+                          ),
+                        ),
+                        Text(
+                          alert.body,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.bodySm.copyWith(
+                            color: tokens.primaryPillFg.withValues(alpha: 0.85),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Dismiss alert',
+                    onPressed: onDismiss,
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: tokens.primaryPillFg,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

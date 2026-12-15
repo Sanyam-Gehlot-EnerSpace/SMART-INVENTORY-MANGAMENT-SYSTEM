@@ -4,6 +4,7 @@ import { KeyRound, LogOut, Menu, Moon, Package2, Search, Sun, X } from 'lucide-r
 import { ErrorBoundary, PageSkeleton } from '../components/ErrorBoundary';
 import { Badge, Button, cn } from '../components/ui';
 import { useAuth } from '../features/auth';
+import { NotificationBell } from '../features/alerts';
 import { GlobalSearchDialog } from '../features/inventory';
 import { PHASE_1_NAV_PILLS } from './nav';
 import { useTheme } from './theme';
@@ -110,6 +111,8 @@ export function AppShell() {
                 ⌘K
               </kbd>
             </button>
+
+            <NotificationBell />
 
             {user && (
               <div className="hidden items-center gap-2 rounded-[var(--radius-pill)] border border-[var(--border-subtle)] bg-[var(--bg-card)] py-1.5 pl-3.5 pr-2 shadow-[var(--shadow-card)] sm:flex">

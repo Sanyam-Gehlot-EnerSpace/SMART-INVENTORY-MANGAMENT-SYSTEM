@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/models/paginated_list.dart';
 import '../../../core/network/api_exception.dart';
+import '../../auth/domain/auth_state.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../domain/app_notification.dart';
 
@@ -144,6 +148,133 @@ class AlertsListNotifier extends AsyncNotifier<List<AppNotification>> {
     } catch (_) {
     } finally {
       _loadingMore = false;
+    }
+  }
+}
+
+@immutable
+class UnreadAlertsState {
+  const UnreadAlertsState({
+    this.unreadCount = 0,
+    this.recentUnread = const [],
+    this.bannerAlert,
+  });
+
+  final int unreadCount;
+  final List<AppNotification> recentUnread;
+  final AppNotification? bannerAlert;
+
+  UnreadAlertsState copyWith({
+    int? unreadCount,
+    List<AppNotification>? recentUnread,
+    AppNotification? bannerAlert,
+    bool clearBanner = false,
+  }) {
+    return UnreadAlertsState(
+      unreadCount: unreadCount ?? this.unreadCount,
+      recentUnread: recentUnread ?? this.recentUnread,
+      bannerAlert: clearBanner ? null : (bannerAlert ?? this.bannerAlert),
+    );
+  }
+}
+
+final alertsUnreadControllerProvider =
+    NotifierProvider<AlertsUnreadController, UnreadAlertsState>(
+  AlertsUnreadController.new,
+);
+
+class AlertsUnreadController extends Notifier<UnreadAlertsState> {
+  Set<String>? _seenIds;
+  bool _polling = false;
+  Timer? _bannerTimer;
+
+  @override
+  UnreadAlertsState build() {
+    final status = ref.watch(authControllerProvider.select((s) => s.status));
+    ref.onDispose(() {
+      _bannerTimer?.cancel();
+      _bannerTimer = null;
+    });
+
+    if (status != AuthStatus.authenticated) {
+      _seenIds = null;
+      return const UnreadAlertsState();
+    }
+
+    Future.microtask(pollNow);
+    return const UnreadAlertsState();
+  }
+
+  /// Fetches unread notifications, updates the Home bell badge, and surfaces
+  /// an in-app banner for newly arrived notifications after initial baseline load.
+  Future<void> pollNow() async {
+    if (_polling) return;
+    if (ref.read(authControllerProvider).status != AuthStatus.authenticated) {
+      return;
+    }
+    _polling = true;
+    try {
+      final repo = ref.read(alertsRepositoryProvider);
+      late final List<AppNotification> items;
+      late final int total;
+      if (repo is RemoteAlertsRepository) {
+        final page = await repo.listNotificationsPage(
+          unreadOnly: true,
+          page: 1,
+          limit: 20,
+        );
+        items = page.items;
+        total = page.total;
+      } else {
+        items = await repo.listNotifications(unreadOnly: true);
+        total = items.length;
+      }
+
+      AppNotification? newlyArrived;
+      if (_seenIds == null) {
+        _seenIds = items.map((e) => e.id).toSet();
+      } else {
+        for (final item in items) {
+          if (_seenIds!.add(item.id) && newlyArrived == null) {
+            newlyArrived = item;
+          }
+        }
+      }
+
+      if (newlyArrived != null) {
+        _bannerTimer?.cancel();
+        _bannerTimer = Timer(const Duration(seconds: 5), dismissBanner);
+      }
+
+      state = state.copyWith(
+        unreadCount: total,
+        recentUnread: items,
+        bannerAlert: newlyArrived,
+      );
+    } catch (_) {
+      // Keep existing badge state on transient offline or mock errors.
+    } finally {
+      _polling = false;
+    }
+  }
+
+  Future<void> markRead(String id) async {
+    await ref.read(alertsRepositoryProvider).markRead(id);
+    final updated = state.recentUnread.where((a) => a.id != id).toList();
+    final nextCount =
+        state.unreadCount > 0 ? state.unreadCount - 1 : updated.length;
+    state = state.copyWith(
+      unreadCount: nextCount,
+      recentUnread: updated,
+      clearBanner: state.bannerAlert?.id == id,
+    );
+  }
+
+  void dismissBanner() {
+    _bannerTimer?.cancel();
+    _bannerTimer = null;
+    if (state.bannerAlert != null) {
+      state = state.copyWith(clearBanner: true);
     }
   }
 }

@@ -14,6 +14,7 @@ import type { AuthUser } from '../../lib/types.js';
 import { executeIdempotent } from '../../middleware/idempotency.js';
 import { getAllowedLocationIds } from '../../middleware/location-scope.js';
 import type { ActorMeta } from '../master-data/service.js';
+import { evaluateLowStockAlerts } from '../stock/service.js';
 import * as repo from './repo.js';
 import {
   serializeItem,
@@ -419,6 +420,10 @@ export async function setItemReorderRules(
   }
 
   const saved = await repo.replaceReorderRules(itemId, dedupedRules);
+  await evaluateLowStockAlerts(
+    prisma,
+    dedupedRules.map((r) => ({ itemId, locationId: r.locationId })),
+  );
   const serialized = saved.map(serializeReorderRule);
 
   await writeAuditLog(prisma, {

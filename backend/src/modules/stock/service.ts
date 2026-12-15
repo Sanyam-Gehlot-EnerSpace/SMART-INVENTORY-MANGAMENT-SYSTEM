@@ -315,11 +315,27 @@ export async function postMovement(
   });
 
   // Low-stock check across affected (itemId, locationId) pairs
+  await evaluateLowStockAlerts(
+    tx,
+    lines.map((line) => ({ itemId: line.itemId, locationId: line.locationId })),
+  );
+
+  return createdMovements;
+}
+
+export async function evaluateLowStockAlerts(
+  tx: Prisma.TransactionClient,
+  pairs: Array<{ itemId: string; locationId: string }>,
+): Promise<void> {
+  if (pairs.length === 0) {
+    return;
+  }
+
   const itemLocationPairs = new Map<string, { itemId: string; locationId: string }>();
-  for (const line of lines) {
-    itemLocationPairs.set(`${line.itemId}:${line.locationId}`, {
-      itemId: line.itemId,
-      locationId: line.locationId,
+  for (const p of pairs) {
+    itemLocationPairs.set(`${p.itemId}:${p.locationId}`, {
+      itemId: p.itemId,
+      locationId: p.locationId,
     });
   }
 
@@ -330,80 +346,93 @@ export async function postMovement(
     },
   });
 
-  if (rules.length > 0) {
-    const admins = await tx.user.findMany({
+  if (rules.length === 0) {
+    return;
+  }
+
+  const [admins, locationStaffLinks, itemRows, locRows] = await Promise.all([
+    tx.user.findMany({
       where: { role: 'ADMIN', status: 'ACTIVE' },
       select: { id: true },
-    });
-    const ruleLocationIds = [...new Set(rules.map((r) => r.locationId))];
-    const locationStaffLinks = await tx.userLocation.findMany({
+    }),
+    tx.userLocation.findMany({
       where: {
-        locationId: { in: ruleLocationIds },
+        locationId: { in: [...new Set(rules.map((r) => r.locationId))] },
         user: { role: 'STAFF', status: 'ACTIVE' },
       },
       select: { locationId: true, userId: true },
+    }),
+    tx.item.findMany({
+      where: { id: { in: [...new Set(rules.map((r) => r.itemId))] } },
+      select: { id: true, name: true },
+    }),
+    tx.location.findMany({
+      where: { id: { in: [...new Set(rules.map((r) => r.locationId))] } },
+      select: { id: true, name: true },
+    }),
+  ]);
+
+  const itemMap = new Map(itemRows.map((it) => [it.id, it]));
+  const locationMap = new Map(locRows.map((loc) => [loc.id, loc]));
+  const staffIdsByLocation = new Map<string, string[]>();
+  for (const link of locationStaffLinks) {
+    const list = staffIdsByLocation.get(link.locationId) ?? [];
+    list.push(link.userId);
+    staffIdsByLocation.set(link.locationId, list);
+  }
+
+  for (const rule of rules) {
+    const balances = await tx.stockBalance.findMany({
+      where: { itemId: rule.itemId, locationId: rule.locationId },
+      select: { onHand: true, reserved: true },
     });
-    const staffIdsByLocation = new Map<string, string[]>();
-    for (const link of locationStaffLinks) {
-      const list = staffIdsByLocation.get(link.locationId) ?? [];
-      list.push(link.userId);
-      staffIdsByLocation.set(link.locationId, list);
-    }
 
-    for (const rule of rules) {
-      const balances = await tx.stockBalance.findMany({
-        where: { itemId: rule.itemId, locationId: rule.locationId },
-        select: { onHand: true, reserved: true },
+    const totalAvailable = balances.reduce(
+      (acc, b) => decimalToQty(acc + decimalToQty(b.onHand) - decimalToQty(b.reserved)),
+      0,
+    );
+
+    const recipientIds = [
+      ...new Set([
+        ...admins.map((a) => a.id),
+        ...(staffIdsByLocation.get(rule.locationId) ?? []),
+      ]),
+    ];
+
+    if (totalAvailable <= decimalToQty(rule.reorderLevel) && recipientIds.length > 0) {
+      const item = itemMap.get(rule.itemId);
+      const loc = locationMap.get(rule.locationId);
+      if (!item || !loc) continue;
+      const body = `${item.name} is below reorder level at ${loc.name}`;
+
+      const existingUnread = await tx.notification.findMany({
+        where: {
+          type: 'LOW_STOCK',
+          refId: rule.itemId,
+          body,
+          read: false,
+          userId: { in: recipientIds },
+        },
+        select: { userId: true },
       });
+      const alreadyNotified = new Set(existingUnread.map((n) => n.userId));
+      const toNotify = recipientIds.filter((userId) => !alreadyNotified.has(userId));
 
-      const totalAvailable = balances.reduce(
-        (acc, b) => decimalToQty(acc + decimalToQty(b.onHand) - decimalToQty(b.reserved)),
-        0,
-      );
-
-      const recipientIds = [
-        ...new Set([
-          ...admins.map((a) => a.id),
-          ...(staffIdsByLocation.get(rule.locationId) ?? []),
-        ]),
-      ];
-
-      if (totalAvailable <= decimalToQty(rule.reorderLevel) && recipientIds.length > 0) {
-        const item = itemMap.get(rule.itemId)!;
-        const loc = locationMap.get(rule.locationId)!;
-        const body = `${item.name} is below reorder level at ${loc.name}`;
-
-        const existingUnread = await tx.notification.findMany({
-          where: {
+      if (toNotify.length > 0) {
+        await tx.notification.createMany({
+          data: toNotify.map((userId) => ({
+            userId,
             type: 'LOW_STOCK',
-            refId: rule.itemId,
+            title: 'Low stock alert',
             body,
+            refType: 'ITEM',
+            refId: rule.itemId,
             read: false,
-            userId: { in: recipientIds },
-          },
-          select: { userId: true },
+          })),
         });
-        const alreadyNotified = new Set(existingUnread.map((n) => n.userId));
-        const toNotify = recipientIds.filter((userId) => !alreadyNotified.has(userId));
-
-        if (toNotify.length > 0) {
-          await tx.notification.createMany({
-            data: toNotify.map((userId) => ({
-              userId,
-              type: 'LOW_STOCK',
-              title: 'Low stock alert',
-              body,
-              refType: 'ITEM',
-              refId: rule.itemId,
-              read: false,
-            })),
-          });
-        }
       }
     }
   }
-
-  return createdMovements;
 }
 
 export async function listStock(

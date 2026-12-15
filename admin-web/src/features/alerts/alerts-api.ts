@@ -10,7 +10,7 @@ type ListNotificationsResponse =
 type MarkReadResponse =
   operations['markNotificationRead']['responses']['200']['content']['application/json'];
 
-export const ALERTS_POLL_INTERVAL_MS = 60_000;
+export const ALERTS_POLL_INTERVAL_MS = 30_000;
 
 export function useNotifications(unreadOnly?: boolean) {
   const params = new URLSearchParams({ limit: '50' });
@@ -21,6 +21,19 @@ export function useNotifications(unreadOnly?: boolean) {
     queryFn: () =>
       apiRequest<ListNotificationsResponse>(`/notifications?${params.toString()}`),
     refetchInterval: ALERTS_POLL_INTERVAL_MS,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function useUnreadNotifications(enabled = true) {
+  return useQuery({
+    queryKey: ['notifications', 'unread-poll'],
+    queryFn: () =>
+      apiRequest<ListNotificationsResponse>('/notifications?unread=true&limit=20'),
+    enabled,
+    refetchInterval: ALERTS_POLL_INTERVAL_MS,
+    refetchOnWindowFocus: true,
+    staleTime: 0,
   });
 }
 

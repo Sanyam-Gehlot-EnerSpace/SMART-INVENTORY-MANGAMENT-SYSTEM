@@ -125,7 +125,9 @@ class AlertsScreen extends ConsumerWidget {
                               if (!alert.read) {
                                 try {
                                   await ref
-                                      .read(alertsRepositoryProvider)
+                                      .read(
+                                        alertsUnreadControllerProvider.notifier,
+                                      )
                                       .markRead(alert.id);
                                   ref.invalidate(alertsListProvider);
                                   ref.invalidate(homeControllerProvider);
