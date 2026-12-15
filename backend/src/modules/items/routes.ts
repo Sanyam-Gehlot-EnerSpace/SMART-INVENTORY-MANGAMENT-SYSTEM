@@ -155,3 +155,22 @@ router.put('/:id/reorder-rules', requireAdmin, async (req, res, next) => {
     next(err);
   }
 });
+
+router.post(
+  '/:id/barcode',
+  requirePermission('editItems'),
+  idempotency,
+  async (req, res, next) => {
+    try {
+      const result = await itemsService.generateItemBarcode(
+        req.params.id,
+        req.user!,
+        actorFromReq(req),
+        req.idempotency!,
+      );
+      res.status(result.statusCode).json(result.body);
+    } catch (err) {
+      next(err);
+    }
+  },
+);

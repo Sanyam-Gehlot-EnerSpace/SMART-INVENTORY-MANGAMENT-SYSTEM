@@ -1,8 +1,10 @@
+import crypto from 'node:crypto';
 import { writeAuditLog } from '../../lib/audit.js';
 import { prisma } from '../../lib/db.js';
 import { AppError } from '../../lib/errors.js';
 import { decimalToQty, isPrismaUniqueConstraintError } from '../../lib/serializers.js';
 import type { AuthUser } from '../../lib/types.js';
+import { executeIdempotent } from '../../middleware/idempotency.js';
 import { getAllowedLocationIds } from '../../middleware/location-scope.js';
 import type { ActorMeta } from '../master-data/service.js';
 import * as repo from './repo.js';
@@ -371,4 +373,70 @@ export async function setItemReorderRules(
   });
 
   return serialized;
+}
+
+function buildEan13Barcode(): string {
+  const randomDigits = String(crypto.randomInt(0, 1_000_000_0000)).padStart(10, '0');
+  const body = `20${randomDigits}`;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) {
+    const digit = Number(body[i]!);
+    sum += i % 2 === 0 ? digit : digit * 3;
+  }
+  const check = (10 - (sum % 10)) % 10;
+  return `${body}${check}`;
+}
+
+export async function generateItemBarcode(
+  itemId: string,
+  user: AuthUser,
+  actor: ActorMeta,
+  idem: { key: string; requestHash: string },
+) {
+  return executeIdempotent({
+    userId: user.id,
+    key: idem.key,
+    requestHash: idem.requestHash,
+    fn: async (tx) => {
+      const existing = await tx.item.findUnique({ where: { id: itemId } });
+      if (!existing) {
+        throw new AppError(404, 'NOT_FOUND', 'Item not found');
+      }
+      if (existing.barcode) {
+        throw new AppError(409, 'INVALID_STATE', 'Item already has a barcode assigned', [
+          { field: 'barcode', message: 'Barcode is already set for this item' },
+        ]);
+      }
+
+      let candidate = buildEan13Barcode();
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const collision = await tx.item.findUnique({
+          where: { barcode: candidate },
+          select: { id: true },
+        });
+        if (!collision) break;
+        candidate = buildEan13Barcode();
+      }
+
+      const updated = await tx.item.update({
+        where: { id: itemId },
+        data: { barcode: candidate },
+      });
+
+      await writeAuditLog(tx, {
+        userId: actor.id,
+        action: 'ITEM_BARCODE_GENERATED',
+        entity: 'item',
+        entityId: itemId,
+        new: { barcode: candidate },
+        device: actor.device,
+        ip: actor.ip,
+      });
+
+      return {
+        statusCode: 200,
+        body: { data: serializeItem(updated, user) },
+      };
+    },
+  });
 }

@@ -338,4 +338,52 @@ describe('Items, lookup, cost stripping, and reorder rules', () => {
     expect(replayRes.status).toBe(201);
     expect(replayRes.body.data.createdCount).toBe(2);
   });
+
+  it('generates an EAN-13 barcode when missing and blocks duplicate generation', async () => {
+    const cat = await prisma.category.findFirstOrThrow();
+    const unit = await prisma.unit.findFirstOrThrow();
+    const suffix = Date.now();
+
+    const itemRes = await request(app)
+      .post('/api/v1/items')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        sku: `NO-BC-${suffix}`,
+        name: 'Item Without Barcode',
+        categoryId: cat.id,
+        unitId: unit.id,
+      });
+    expect(itemRes.status).toBe(201);
+    const itemId = itemRes.body.data.id as string;
+    createdItemIds.push(itemId);
+
+    const forbidden = await request(app)
+      .post(`/api/v1/items/${itemId}/barcode`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .set('Idempotency-Key', crypto.randomUUID());
+    expect(forbidden.status).toBe(403);
+
+    const genKey = crypto.randomUUID();
+    const generated = await request(app)
+      .post(`/api/v1/items/${itemId}/barcode`)
+      .set('Authorization', `Bearer ${editorStaffToken}`)
+      .set('Idempotency-Key', genKey);
+    expect(generated.status).toBe(200);
+    expect(generated.body.data.barcode).toMatch(/^20\d{11}$/);
+
+    // Replaying same key returns same item cleanly
+    const replay = await request(app)
+      .post(`/api/v1/items/${itemId}/barcode`)
+      .set('Authorization', `Bearer ${editorStaffToken}`)
+      .set('Idempotency-Key', genKey);
+    expect(replay.status).toBe(200);
+    expect(replay.body.data.barcode).toBe(generated.body.data.barcode);
+
+    // Calling again with a new key fails with 409 INVALID_STATE
+    const duplicateGen = await request(app)
+      .post(`/api/v1/items/${itemId}/barcode`)
+      .set('Authorization', `Bearer ${editorStaffToken}`)
+      .set('Idempotency-Key', crypto.randomUUID());
+    expect(duplicateGen.status).toBe(409);
+  });
 });
