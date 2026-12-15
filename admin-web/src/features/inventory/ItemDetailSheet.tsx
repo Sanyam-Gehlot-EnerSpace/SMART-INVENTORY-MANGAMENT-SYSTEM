@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Archive, ArchiveRestore, Pencil } from 'lucide-react';
+import { Archive, ArchiveRestore, Pencil, Printer } from 'lucide-react';
 import { isApiError } from '../../api/errors';
 import {
   Badge,
@@ -37,6 +37,7 @@ export function ItemDetailSheet({
   units,
   locations,
   onEdit,
+  onPrintLabel,
   onClose,
 }: {
   item: Item;
@@ -45,6 +46,7 @@ export function ItemDetailSheet({
   units: Unit[];
   locations: Location[];
   onEdit: (item: Item) => void;
+  onPrintLabel?: (item: Item) => void;
   onClose: () => void;
 }) {
   const { user } = useAuth();
@@ -55,6 +57,7 @@ export function ItemDetailSheet({
   const movementsQuery = useItemMovements(tab === 'movements' ? item.id : null);
 
   const canEdit = user?.role === 'ADMIN' || user?.permissions.editItems;
+  const canPrintLabels = user?.role === 'ADMIN' || user?.permissions.printLabels;
   const canViewCost = user?.permissions.viewCost;
 
   const categoryName = categories.find((c) => c.id === item.categoryId)?.name ?? '—';
@@ -98,30 +101,44 @@ export function ItemDetailSheet({
         }
       />
 
-      {canEdit && (
+      {(canEdit || (canPrintLabels && onPrintLabel)) && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" onClick={() => onEdit(item)}>
-            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-            Edit Item
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            loading={updateItem.isPending}
-            onClick={() => void handleToggleArchive()}
-          >
-            {item.archived ? (
-              <>
-                <ArchiveRestore className="h-3.5 w-3.5" aria-hidden="true" />
-                Restore
-              </>
-            ) : (
-              <>
-                <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-                Archive
-              </>
-            )}
-          </Button>
+          {canEdit && (
+            <>
+              <Button variant="secondary" size="sm" onClick={() => onEdit(item)}>
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                Edit Item
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                loading={updateItem.isPending}
+                onClick={() => void handleToggleArchive()}
+              >
+                {item.archived ? (
+                  <>
+                    <ArchiveRestore className="h-3.5 w-3.5" aria-hidden="true" />
+                    Restore
+                  </>
+                ) : (
+                  <>
+                    <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+                    Archive
+                  </>
+                )}
+              </Button>
+            </>
+          )}
+          {canPrintLabels && onPrintLabel && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => onPrintLabel(item)}
+            >
+              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+              Print Label
+            </Button>
+          )}
         </div>
       )}
 

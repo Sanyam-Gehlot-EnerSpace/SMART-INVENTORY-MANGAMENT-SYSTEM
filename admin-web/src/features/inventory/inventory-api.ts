@@ -32,6 +32,8 @@ type CsvCommitResponse =
   operations['commitItemsImport']['responses']['201']['content']['application/json'];
 type UploadResponse =
   operations['uploadFile']['responses']['201']['content']['application/json'];
+type GenerateBarcodeResponse =
+  operations['generateItemBarcode']['responses']['200']['content']['application/json'];
 
 export async function uploadItemImage(file: File): Promise<string> {
   const body = new FormData();
@@ -208,6 +210,18 @@ export function useCommitItemsImport() {
         method: 'POST',
         idempotencyKey: idempotencyKey ?? createIdempotencyKey(),
         body: JSON.stringify({ csv }),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['items'] }),
+  });
+}
+
+export function useGenerateItemBarcode() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiRequest<GenerateBarcodeResponse>(`/items/${id}/barcode`, {
+        method: 'POST',
+        idempotencyKey: createIdempotencyKey(),
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['items'] }),
   });

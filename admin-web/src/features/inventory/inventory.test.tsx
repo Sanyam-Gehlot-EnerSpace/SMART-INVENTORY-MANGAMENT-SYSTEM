@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '../../app/providers';
 import { AuthContext, type AuthContextValue } from '../auth/auth-context';
+import { encodeCode128B } from './barcode-svg';
 import { InventoryPage } from './InventoryPage';
 
 const ADMIN_CONTEXT: AuthContextValue = {
@@ -258,5 +259,81 @@ describe('InventoryPage', () => {
     fireEvent.click(commitBtn);
 
     expect(await screen.findByText('Imported 1 items.')).toBeInTheDocument();
+  });
+
+  it('encodes Code-128B barcodes and supports printing labels & generating missing barcodes', async () => {
+    const encoded = encodeCode128B('SKU-001');
+    expect(encoded.bars.length).toBeGreaterThan(20);
+    expect(encoded.text).toBe('SKU-001');
+
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/items/') && url.includes('/barcode') && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: '77777777-7777-4777-8777-777777777772',
+              sku: 'SKU-NOBC',
+              name: 'Plain Gloves',
+              barcode: '2012345678901',
+              categoryId: '44444444-4444-4444-8444-444444444441',
+              unitId: '66666666-6666-4666-8666-666666666661',
+              sellingPrice: '9.50',
+              archived: false,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/items')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: '77777777-7777-4777-8777-777777777772',
+                sku: 'SKU-NOBC',
+                name: 'Plain Gloves',
+                categoryId: '44444444-4444-4444-8444-444444444441',
+                unitId: '66666666-6666-4666-8666-666666666661',
+                sellingPrice: '9.50',
+                archived: false,
+              },
+            ],
+            meta: { page: 1, limit: 50, total: 1 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ data: [], meta: { page: 1, limit: 100, total: 0 } }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    render(
+      <AppProviders skipInitialRefresh>
+        <AuthContext.Provider value={ADMIN_CONTEXT}>
+          <InventoryPage />
+        </AuthContext.Provider>
+      </AppProviders>,
+    );
+
+    const checkbox = await screen.findByLabelText(/Select Plain Gloves for label printing/i);
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole('button', { name: /Print Labels \(1\)/i }));
+
+    expect(await screen.findByText('Print Barcode Labels')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Barcode SKU-NOBC' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Copies per item/i), { target: { value: '2' } });
+    expect(screen.getAllByRole('img', { name: 'Barcode SKU-NOBC' })).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole('button', { name: /Generate for SKU-NOBC/i }));
+    expect(await screen.findAllByRole('img', { name: 'Barcode 2012345678901' })).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Print Labels$/i }));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    printSpy.mockRestore();
   });
 });

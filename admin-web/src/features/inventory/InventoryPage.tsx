@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Boxes, Plus, Upload } from 'lucide-react';
+import { Boxes, Plus, Printer, Upload } from 'lucide-react';
 import { isApiError } from '../../api/errors';
 import {
   Badge,
@@ -30,6 +30,7 @@ import {
   type StockHealth,
   type StockLevel,
 } from './inventory-api';
+import { BarcodeLabelSheet } from './BarcodeLabelSheet';
 import { CsvImportSheet } from './CsvImportSheet';
 import { ItemDetailSheet } from './ItemDetailSheet';
 import { ItemFormSheet } from './ItemFormSheet';
@@ -44,6 +45,7 @@ export function InventoryPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
   const canEdit = isAdmin || user?.permissions.editItems;
+  const canPrintLabels = isAdmin || Boolean(user?.permissions.printLabels);
 
   const [search, setSearch] = useState('');
   const [categoryId, setCategoryId] = useState('');
@@ -53,9 +55,20 @@ export function InventoryPage() {
   const [page, setPage] = useState(1);
 
   const [selectedItem, setSelectedItem] = useState<Item | null>(null);
+  const [selectedLabelIds, setSelectedLabelIds] = useState<Set<string>>(new Set());
+  const [labelItems, setLabelItems] = useState<Item[] | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
+
+  const toggleLabelSelect = (id: string) => {
+    setSelectedLabelIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const itemsQuery = useItems({
     q: search || undefined,
@@ -125,6 +138,23 @@ export function InventoryPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {canPrintLabels && items.length > 0 && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                const chosen =
+                  selectedLabelIds.size > 0
+                    ? items.filter((it) => selectedLabelIds.has(it.id))
+                    : items;
+                setLabelItems(chosen);
+              }}
+            >
+              <Printer className="h-4 w-4" aria-hidden="true" />
+              {selectedLabelIds.size > 0
+                ? `Print Labels (${selectedLabelIds.size})`
+                : 'Print Labels'}
+            </Button>
+          )}
           {isAdmin && (
             <Button variant="secondary" onClick={() => setImportOpen(true)}>
               <Upload className="h-4 w-4" aria-hidden="true" />
@@ -243,6 +273,11 @@ export function InventoryPage() {
             <table className="w-full text-left text-sm">
               <thead className="border-b border-[var(--border-hairline)] text-xs font-medium text-[var(--text-secondary)]">
                 <tr>
+                  {canPrintLabels && (
+                    <th className="w-10 pl-4 py-3.5">
+                      <span className="sr-only">Select for labels</span>
+                    </th>
+                  )}
                   <th className="px-6 py-3.5">Item</th>
                   <th className="px-4 py-3.5">Category</th>
                   <th className="px-4 py-3.5 text-right">On-hand</th>
@@ -272,6 +307,20 @@ export function InventoryPage() {
                       onClick={() => setSelectedItem(item)}
                       className="h-14 cursor-pointer transition-colors hover:bg-[var(--bg-card-raised)]"
                     >
+                      {canPrintLabels && (
+                        <td
+                          className="pl-4 py-2"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selectedLabelIds.has(item.id)}
+                            onChange={() => toggleLabelSelect(item.id)}
+                            aria-label={`Select ${item.name} for label printing`}
+                            className="h-4 w-4 rounded accent-[var(--brand-500)] cursor-pointer"
+                          />
+                        </td>
+                      )}
                       <td className="px-6 py-2">
                         <div className="font-medium text-[var(--text-primary)]">
                           {item.name}
@@ -340,6 +389,10 @@ export function InventoryPage() {
               units={units}
               locations={locations}
               onEdit={openEdit}
+              onPrintLabel={(it) => {
+                setSelectedItem(null);
+                setLabelItems([it]);
+              }}
               onClose={() => setSelectedItem(null)}
             />
           )}
@@ -366,6 +419,23 @@ export function InventoryPage() {
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
         <SheetContent className="max-w-2xl">
           {importOpen && <CsvImportSheet onClose={() => setImportOpen(false)} />}
+        </SheetContent>
+      </Dialog>
+
+      {/* Barcode Label Printing Sheet */}
+      <Dialog
+        open={Boolean(labelItems)}
+        onOpenChange={(open) => {
+          if (!open) setLabelItems(null);
+        }}
+      >
+        <SheetContent className="max-w-2xl">
+          {labelItems && (
+            <BarcodeLabelSheet
+              items={labelItems}
+              onClose={() => setLabelItems(null)}
+            />
+          )}
         </SheetContent>
       </Dialog>
     </div>
