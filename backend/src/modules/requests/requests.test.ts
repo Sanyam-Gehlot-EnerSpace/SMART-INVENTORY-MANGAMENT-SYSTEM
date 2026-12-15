@@ -304,6 +304,12 @@ describe('Requests & Approvals module (/api/v1/requests)', () => {
     expect(approveDmg.status).toBe(200);
     expect(await getBalance(itemId)).toMatchObject({ onHand: 17, available: 17, damaged: 0 });
 
+    const ledgerSum = await prisma.stockMovement.aggregate({
+      where: { itemId, locationId: mainWarehouseId },
+      _sum: { qty: true },
+    });
+    expect(Number(ledgerSum._sum.qty ?? 0)).toBe(17);
+
     // C4.9: Audit logs recorded for request creation and decision
     const audits = await prisma.auditLog.findMany({
       where: { entity: 'request', entityId: dmgApproveId },
