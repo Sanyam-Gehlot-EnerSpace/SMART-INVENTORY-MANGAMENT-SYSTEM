@@ -28,6 +28,12 @@ interface LockedBalanceRow {
   reserved: Prisma.Decimal;
 }
 
+const STAFF_VISIBLE_DEST_STATUSES: TransferStatus[] = [
+  'IN_TRANSIT',
+  'RECEIVED',
+  'MISMATCH',
+];
+
 async function notifyLocationStaff(
   tx: Prisma.TransactionClient,
   params: { locationId: string; title: string; body: string; refId: string },
@@ -47,6 +53,30 @@ async function notifyLocationStaff(
     data: userIds.map((userId) => ({
       userId,
       type: 'TRANSFER_INCOMING',
+      title: params.title,
+      body: params.body,
+      refType: 'TRANSFER',
+      refId: params.refId,
+      read: false,
+    })),
+  });
+}
+
+async function notifyAdminsTransferPending(
+  tx: Prisma.TransactionClient,
+  params: { title: string; body: string; refId: string },
+) {
+  const admins = await tx.user.findMany({
+    where: { role: 'ADMIN', status: 'ACTIVE' },
+    select: { id: true },
+  });
+  if (admins.length === 0) {
+    return;
+  }
+  await tx.notification.createMany({
+    data: admins.map((admin) => ({
+      userId: admin.id,
+      type: 'REQUEST_PENDING',
       title: params.title,
       body: params.body,
       refType: 'TRANSFER',
@@ -194,40 +224,64 @@ export async function listTransfers(
   }
 
   const scopeFilter: Prisma.TransferWhereInput = (() => {
+    if (user.role === 'STAFF') {
+      const locMatcher = params.locationId
+        ? params.locationId
+        : { in: allowedLocationIds! };
+
+      if (params.direction === 'in') {
+        if (params.status && !STAFF_VISIBLE_DEST_STATUSES.includes(params.status)) {
+          return { id: '00000000-0000-0000-0000-000000000000' };
+        }
+        return {
+          toLocationId: locMatcher,
+          status: params.status ?? { in: STAFF_VISIBLE_DEST_STATUSES },
+        };
+      }
+
+      if (params.direction === 'out') {
+        return {
+          fromLocationId: locMatcher,
+          ...(params.status ? { status: params.status } : {}),
+        };
+      }
+
+      return {
+        OR: [
+          { fromLocationId: locMatcher },
+          {
+            toLocationId: locMatcher,
+            status: { in: STAFF_VISIBLE_DEST_STATUSES },
+          },
+        ],
+        ...(params.status ? { status: params.status } : {}),
+      };
+    }
+
     if (params.direction === 'in') {
-      return params.locationId
-        ? { toLocationId: params.locationId }
-        : allowedLocationIds !== null
-          ? { toLocationId: { in: allowedLocationIds } }
-          : {};
+      return {
+        ...(params.locationId ? { toLocationId: params.locationId } : {}),
+        ...(params.status ? { status: params.status } : {}),
+      };
     }
     if (params.direction === 'out') {
-      return params.locationId
-        ? { fromLocationId: params.locationId }
-        : allowedLocationIds !== null
-          ? { fromLocationId: { in: allowedLocationIds } }
-          : {};
+      return {
+        ...(params.locationId ? { fromLocationId: params.locationId } : {}),
+        ...(params.status ? { status: params.status } : {}),
+      };
     }
     if (params.locationId) {
       return {
         OR: [{ fromLocationId: params.locationId }, { toLocationId: params.locationId }],
+        ...(params.status ? { status: params.status } : {}),
       };
     }
-    if (allowedLocationIds !== null) {
-      return {
-        OR: [
-          { fromLocationId: { in: allowedLocationIds } },
-          { toLocationId: { in: allowedLocationIds } },
-        ],
-      };
-    }
-    return {};
+    return params.status ? { status: params.status } : {};
   })();
 
   const query = params.q?.trim();
   const where: Prisma.TransferWhereInput = {
     ...scopeFilter,
-    ...(params.status ? { status: params.status } : {}),
     ...(query
       ? {
           OR: [
@@ -260,6 +314,13 @@ export async function getTransferById(id: string, user: AuthUser) {
     const hasTo = user.locationIds.includes(transfer.toLocationId);
     if (!hasFrom && !hasTo) {
       throw new AppError(403, 'LOCATION_FORBIDDEN', 'You do not have access to this transfer');
+    }
+    if (!hasFrom && !STAFF_VISIBLE_DEST_STATUSES.includes(transfer.status)) {
+      throw new AppError(
+        403,
+        'LOCATION_FORBIDDEN',
+        'Pending or rejected transfers are not visible to destination staff',
+      );
     }
   }
   return serializeTransfer(transfer);
@@ -330,7 +391,7 @@ export async function createTransfer(
 
   const settings = await getSettings();
   const totalQty = mergedLines.reduce((acc, l) => decimalToQty(acc + l.qty), 0);
-  const needsApproval = totalQty > settings.transferApprovalQty;
+  const needsApproval = user.role !== 'ADMIN' && totalQty > settings.transferApprovalQty;
   const initialStatus: TransferStatus = needsApproval ? 'PENDING_APPROVAL' : 'IN_TRANSIT';
   const transferNumber = await repo.nextTransferNumber(tx);
 
@@ -341,6 +402,12 @@ export async function createTransfer(
       toLocationId,
       status: initialStatus,
       createdById: user.id,
+      ...(!needsApproval
+        ? {
+            decidedById: user.id,
+            decidedAt: new Date(),
+          }
+        : {}),
       lines: {
         createMany: {
           data: mergedLines.map((l) => ({
@@ -366,6 +433,11 @@ export async function createTransfer(
       tx,
       mergedLines.map((line) => ({ itemId: line.itemId, locationId: fromLocationId })),
     );
+    await notifyAdminsTransferPending(tx, {
+      title: `Transfer approval needed: ${created.number}`,
+      body: `${user.name} requested transfer ${created.number} from ${fromLoc.name} to ${toLoc.name}`,
+      refId: created.id,
+    });
   } else {
     const movementLines: PostMovementLine[] = [];
     for (const line of mergedLines) {
@@ -441,8 +513,17 @@ export async function decideTransfer(
     );
   }
 
+  if (existing.createdById === adminUser.id) {
+    throw new AppError(
+      403,
+      'SELF_APPROVAL',
+      'You cannot approve or reject your own transfer',
+    );
+  }
+
   const nextStatus: TransferStatus =
     input.decision === 'APPROVE' ? 'IN_TRANSIT' : 'REJECTED';
+  const decisionComment = assertOptionalString(input.comment, 'comment', { maxLength: 1000 }) ?? null;
 
   if (input.decision === 'REJECT') {
     for (const line of existing.lines) {
@@ -458,6 +539,20 @@ export async function decideTransfer(
         });
       }
     }
+
+    await tx.notification.create({
+      data: {
+        userId: existing.createdById,
+        type: 'REQUEST_DECIDED',
+        title: `Transfer ${existing.number} rejected`,
+        body: decisionComment
+          ? `${existing.number} was rejected: ${decisionComment}`
+          : `Transfer ${existing.number} was rejected and source stock reservation was released.`,
+        refType: 'TRANSFER',
+        refId: existing.id,
+        read: false,
+      },
+    });
   } else {
     const movementLines: PostMovementLine[] = [];
     for (const line of existing.lines) {
@@ -492,8 +587,6 @@ export async function decideTransfer(
       refId: existing.id,
     });
   }
-
-  const decisionComment = assertOptionalString(input.comment, 'comment', { maxLength: 1000 }) ?? null;
 
   const updated = await tx.transfer.update({
     where: { id },

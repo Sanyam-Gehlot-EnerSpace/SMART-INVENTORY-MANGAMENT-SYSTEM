@@ -21,7 +21,7 @@ export interface SettingsDto {
 }
 
 const DEFAULT_SETTINGS: SettingsDto = {
-  transferApprovalQty: 20,
+  transferApprovalQty: 0,
   adjustmentApprovalQty: 5,
   photoRequiredAboveQty: 3,
   reasonCodes: [

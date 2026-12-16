@@ -3,11 +3,15 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useIdempotencyKey } from '../../api/use-idempotency-key';
 import { isApiError } from '../../api/errors';
 import {
+  acceptNumericChange,
   Button,
   DialogHeader,
   FormField,
+  handleNumericKeyDown,
+  handleNumericPaste,
   Input,
   Select,
+  validateQuantityString,
 } from '../../components/ui';
 import type { Item } from '../inventory/inventory-api';
 import { useLocations, type Location } from '../warehouses';
@@ -24,18 +28,19 @@ export function TransferFormSheet({
 }) {
   const createTransfer = useCreateTransfer();
   const { data: destinationData } = useLocations(undefined, 'destination');
-  const destinationLocations = destinationData?.data?.length
-    ? destinationData.data
-    : locations;
+  const activeLocations = locations.filter((l) => l.active);
+  const destinationLocations = (
+    destinationData?.data?.length ? destinationData.data : activeLocations
+  ).filter((l) => l.active);
 
-  const [fromLocationId, setFromLocationId] = useState(locations[0]?.id ?? '');
+  const [fromLocationId, setFromLocationId] = useState(activeLocations[0]?.id ?? '');
   const [toLocationId, setToLocationId] = useState(
-    destinationLocations.find((l) => l.id !== locations[0]?.id)?.id ??
+    destinationLocations.find((l) => l.id !== activeLocations[0]?.id)?.id ??
       destinationLocations[0]?.id ??
       '',
   );
-  const [lines, setLines] = useState<Array<{ itemId: string; qty: number }>>([
-    { itemId: items[0]?.id ?? '', qty: 1 },
+  const [lines, setLines] = useState<Array<{ itemId: string; qty: string }>>([
+    { itemId: items[0]?.id ?? '', qty: '1' },
   ]);
   const [formError, setFormError] = useState<string | null>(null);
   const { getKey, markServerRejected, resetKey } = useIdempotencyKey(
@@ -43,12 +48,12 @@ export function TransferFormSheet({
   );
 
   const addLine = () => {
-    setLines((prev) => [...prev, { itemId: items[0]?.id ?? '', qty: 1 }]);
+    setLines((prev) => [...prev, { itemId: items[0]?.id ?? '', qty: '1' }]);
   };
 
   const updateLine = (
     idx: number,
-    patch: Partial<{ itemId: string; qty: number }>,
+    patch: Partial<{ itemId: string; qty: string }>,
   ) => {
     setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
   };
@@ -56,6 +61,20 @@ export function TransferFormSheet({
   const removeLine = (idx: number) => {
     setLines((prev) => prev.filter((_, i) => i !== idx));
   };
+
+  const lineChecks = lines.map((l) => ({
+    itemId: l.itemId,
+    qtyCheck: validateQuantityString(l.qty, 'Quantity', {
+      allowZero: false,
+      required: true,
+    }),
+  }));
+  const hasValidationErrors =
+    !fromLocationId ||
+    !toLocationId ||
+    fromLocationId === toLocationId ||
+    lines.length === 0 ||
+    lineChecks.some((c) => !c.itemId || Boolean(c.qtyCheck.error));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,14 +88,25 @@ export function TransferFormSheet({
       setFormError('Source and destination locations must be different.');
       return;
     }
-    if (lines.length === 0 || lines.some((l) => !l.itemId || l.qty <= 0)) {
-      setFormError('Each transfer line requires an item and quantity greater than 0.');
+    const firstBad = lineChecks.find((c) => !c.itemId || c.qtyCheck.error);
+    if (lines.length === 0 || firstBad) {
+      setFormError(
+        firstBad?.qtyCheck.error ??
+          'Each transfer line requires an item and quantity greater than 0.',
+      );
       return;
     }
 
     try {
       await createTransfer.mutateAsync({
-        input: { fromLocationId, toLocationId, lines },
+        input: {
+          fromLocationId,
+          toLocationId,
+          lines: lineChecks.map((c) => ({
+            itemId: c.itemId,
+            qty: c.qtyCheck.numeric!,
+          })),
+        },
         idempotencyKey: getKey(),
       });
       resetKey();
@@ -117,7 +147,7 @@ export function TransferFormSheet({
                 onChange={(e) => setFromLocationId(e.target.value)}
               >
                 <option value="">Select source...</option>
-                {locations.map((l) => (
+                {activeLocations.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.name}
                   </option>
@@ -170,12 +200,19 @@ export function TransferFormSheet({
                   ))}
                 </Select>
                 <Input
-                  type="number"
-                  step="0.001"
-                  min="0.001"
+                  type="text"
+                  inputMode="decimal"
                   aria-label="Transfer quantity"
                   value={line.qty}
-                  onChange={(e) => updateLine(idx, { qty: Number(e.target.value) })}
+                  onKeyDown={(e) => handleNumericKeyDown(e)}
+                  onPaste={(e) => handleNumericPaste(e, { maxDecimals: 3 })}
+                  onChange={(e) => {
+                    const accepted = acceptNumericChange(e.target.value, {
+                      maxDecimals: 3,
+                    });
+                    if (accepted === null) return;
+                    updateLine(idx, { qty: accepted });
+                  }}
                   className="h-10 w-24 font-mono"
                 />
                 {lines.length > 1 && (
@@ -195,10 +232,15 @@ export function TransferFormSheet({
         </div>
 
         <div className="flex justify-end gap-2 pt-2">
-          <Button variant="ghost" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" showArrow loading={createTransfer.isPending}>
+          <Button
+            type="submit"
+            showArrow
+            loading={createTransfer.isPending}
+            disabled={createTransfer.isPending || hasValidationErrors}
+          >
             Create Transfer
           </Button>
         </div>

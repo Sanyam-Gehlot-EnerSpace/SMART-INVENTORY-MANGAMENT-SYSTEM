@@ -38,7 +38,7 @@ export function SettingsPage() {
   const updateSettings = useUpdateSettings();
 
   const [section, setSection] = useState<SettingsSection>('thresholds');
-  const [transferApprovalQty, setTransferApprovalQty] = useState(20);
+  const [transferApprovalQty, setTransferApprovalQty] = useState(0);
   const [adjustmentApprovalQty, setAdjustmentApprovalQty] = useState(5);
   const [photoRequiredAboveQty, setPhotoRequiredAboveQty] = useState(3);
   const [reasonCodes, setReasonCodes] = useState<ReasonCode[]>([]);

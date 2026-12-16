@@ -3,12 +3,16 @@ import { Check, X } from 'lucide-react';
 import { useIdempotencyKey } from '../../api/use-idempotency-key';
 import { isApiError } from '../../api/errors';
 import {
+  acceptNumericChange,
   Badge,
   Button,
   DialogHeader,
   FormField,
+  handleNumericKeyDown,
+  handleNumericPaste,
   Input,
   Select,
+  validateQuantityString,
   type BadgeVariant,
 } from '../../components/ui';
 import { useAuth } from '../auth';
@@ -48,8 +52,8 @@ export function TransferDetailSheet({
   const resolveTransfer = useResolveTransfer();
 
   const [comment, setComment] = useState('');
-  const [receivedQtys, setReceivedQtys] = useState<Record<string, number>>(() =>
-    Object.fromEntries(transfer.lines.map((l) => [l.itemId, l.sentQty])),
+  const [receivedQtys, setReceivedQtys] = useState<Record<string, string>>(() =>
+    Object.fromEntries(transfer.lines.map((l) => [l.itemId, String(l.sentQty)])),
   );
   const [resolveAction, setResolveAction] =
     useState<ResolveTransferInput['action']>('ADJUST_SOURCE');
@@ -84,17 +88,27 @@ export function TransferDetailSheet({
     }
   };
 
+  const receiveChecks = transfer.lines.map((l) => ({
+    itemId: l.itemId,
+    check: validateQuantityString(receivedQtys[l.itemId] ?? '', 'Received quantity', {
+      allowZero: true,
+      required: true,
+    }),
+  }));
+  const receiveHasError = receiveChecks.some((c) => Boolean(c.check.error));
+
   const handleReceive = async (e: React.FormEvent) => {
     e.preventDefault();
     setActionError(null);
-    const parsedLines = transfer.lines.map((l) => ({
-      itemId: l.itemId,
-      receivedQty: receivedQtys[l.itemId] ?? 0,
-    }));
-    if (parsedLines.some((l) => !Number.isFinite(l.receivedQty) || l.receivedQty < 0)) {
-      setActionError('Received quantities must be 0 or greater.');
+    const firstErr = receiveChecks.find((c) => c.check.error);
+    if (firstErr) {
+      setActionError(firstErr.check.error ?? 'Received quantities must be 0 or greater.');
       return;
     }
+    const parsedLines = receiveChecks.map((c) => ({
+      itemId: c.itemId,
+      receivedQty: c.check.numeric!,
+    }));
     try {
       await receiveTransfer.mutateAsync({
         id: transfer.id,
@@ -250,23 +264,34 @@ export function TransferDetailSheet({
                   {line.itemName} (sent {line.sentQty})
                 </span>
                 <Input
-                  type="number"
-                  min={0}
-                  step="0.001"
+                  type="text"
+                  inputMode="decimal"
                   aria-label={`Received qty for ${line.itemName}`}
-                  value={receivedQtys[line.itemId] ?? 0}
-                  onChange={(e) =>
+                  value={receivedQtys[line.itemId] ?? ''}
+                  onKeyDown={(e) => handleNumericKeyDown(e)}
+                  onPaste={(e) => handleNumericPaste(e, { maxDecimals: 3 })}
+                  onChange={(e) => {
+                    const accepted = acceptNumericChange(e.target.value, {
+                      maxDecimals: 3,
+                    });
+                    if (accepted === null) return;
                     setReceivedQtys((prev) => ({
                       ...prev,
-                      [line.itemId]: Number(e.target.value),
-                    }))
-                  }
+                      [line.itemId]: accepted,
+                    }));
+                  }}
                   className="h-9 w-24 font-mono"
                 />
               </div>
             ))}
           </div>
-          <Button type="submit" size="sm" showArrow loading={receiveTransfer.isPending}>
+          <Button
+            type="submit"
+            size="sm"
+            showArrow
+            loading={receiveTransfer.isPending}
+            disabled={receiveTransfer.isPending || receiveHasError}
+          >
             Confirm Receipt
           </Button>
         </form>

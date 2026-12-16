@@ -307,7 +307,7 @@ export async function runSeed(client?: PrismaClient): Promise<void> {
       update: {},
       create: {
         key: 'system',
-        transferApprovalQty: 20,
+        transferApprovalQty: 0,
         adjustmentApprovalQty: 5,
         photoRequiredAboveQty: 3,
         reasonCodes: [

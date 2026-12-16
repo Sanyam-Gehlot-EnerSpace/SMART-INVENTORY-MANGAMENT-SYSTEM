@@ -83,10 +83,50 @@ describe('Transfers module (/api/v1/transfers)', () => {
     }>)[0];
   }
 
-  it('sends small transfers (<= transferApprovalQty) directly IN_TRANSIT and enforces destination scope on receive', async () => {
-    const itemId = await createItemWithWhStock(30);
+  it('defaults transferApprovalQty to 0, hides unapproved transfers from destination staff until APPROVE, enforces 409/403, auto-approves admin transfers, and notifies creator on REJECT', async () => {
+    const itemId = await createItemWithWhStock(40);
 
-    // Staff at WH-MAIN creates transfer of qty 10 (<= 20) to Store A
+    // Create a destination staff user assigned ONLY to Store A (ST-A)
+    const suffix = `${Date.now()}-${crypto.randomInt(1000, 9999)}`;
+    const destEmail = `dest-staff-${suffix}@smartinventory.local`;
+    const passRes = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Store A Receiver',
+        email: destEmail,
+        role: 'STAFF',
+        locationIds: [storeAId],
+        permissions: {
+          viewCost: false,
+          editItems: false,
+          createTransfers: true,
+          exportData: false,
+          printLabels: false,
+          approveSmallAdjustments: false,
+          approvalLimitQty: 0,
+        },
+      });
+    expect(passRes.status).toBe(201);
+    const destUserId = passRes.body.data.id as string;
+    const tempPass = passRes.body.data.tempPassword as string;
+    await prisma.user.update({
+      where: { id: destUserId },
+      data: { mustChangePassword: false },
+    });
+    const destLogin = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ identifier: destEmail, password: tempPass });
+    const destToken = destLogin.body.data.accessToken as string;
+
+    // Default setting transferApprovalQty should be 0
+    const settingsRes = await request(app)
+      .get('/api/v1/settings')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(settingsRes.status).toBe(200);
+    expect(settingsRes.body.data.transferApprovalQty).toBe(0);
+
+    // 1. Staff at WH-MAIN creates transfer of qty 4 -> PENDING_APPROVAL + reserves source stock
     const createRes = await request(app)
       .post('/api/v1/transfers')
       .set('Authorization', `Bearer ${staffToken}`)
@@ -94,42 +134,141 @@ describe('Transfers module (/api/v1/transfers)', () => {
       .send({
         fromLocationId: mainWarehouseId,
         toLocationId: storeAId,
-        lines: [{ itemId, qty: 10 }],
+        lines: [{ itemId, qty: 4 }],
       });
     expect(createRes.status).toBe(201);
-    expect(createRes.body.data.status).toBe('IN_TRANSIT');
-    const transferId = createRes.body.data.id as string;
+    expect(createRes.body.data.status).toBe('PENDING_APPROVAL');
+    const trf1Id = createRes.body.data.id as string;
+    const creatorId = createRes.body.data.createdBy.id as string;
 
-    expect((await getLocationSummary(itemId, mainWarehouseId))?.onHand).toBe(20);
+    expect(await getLocationSummary(itemId, mainWarehouseId)).toMatchObject({
+      onHand: 40,
+      reserved: 4,
+      available: 36,
+    });
 
-    // Staff is NOT assigned to Store A -> 403 LOCATION_FORBIDDEN when trying to receive at Store A
+    // Destination staff sees NOTHING in incoming list, tasks, transfer get, or notifications
+    const destIncomingBefore = await request(app)
+      .get('/api/v1/transfers?direction=in')
+      .set('Authorization', `Bearer ${destToken}`);
+    expect(destIncomingBefore.status).toBe(200);
+    expect((destIncomingBefore.body.data as Array<{ id: string }>).some((t) => t.id === trf1Id)).toBe(false);
+
+    const destGetBefore = await request(app)
+      .get(`/api/v1/transfers/${trf1Id}`)
+      .set('Authorization', `Bearer ${destToken}`);
+    expect(destGetBefore.status).toBe(403);
+
+    const destTasksBefore = await request(app)
+      .get('/api/v1/tasks/my')
+      .set('Authorization', `Bearer ${destToken}`);
+    expect(destTasksBefore.status).toBe(200);
+    expect((destTasksBefore.body.data as Array<{ refId: string }>).some((t) => t.refId === trf1Id)).toBe(false);
+
+    const destNotifBefore = await prisma.notification.findFirst({
+      where: { userId: destUserId, refId: trf1Id },
+    });
+    expect(destNotifBefore).toBeNull();
+
+    // Receive on PENDING_APPROVAL transfer fails with 409 INVALID_STATE
+    const earlyReceive = await request(app)
+      .post(`/api/v1/transfers/${trf1Id}/receive`)
+      .set('Authorization', `Bearer ${destToken}`)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({ lines: [{ itemId, receivedQty: 4 }] });
+    expect(earlyReceive.status).toBe(409);
+    expect(earlyReceive.body.error.code).toBe('INVALID_STATE');
+
+    // Admin approves -> becomes IN_TRANSIT, deducts WH-MAIN, notifies destination staff
+    const approveRes = await request(app)
+      .post(`/api/v1/transfers/${trf1Id}/decision`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({ decision: 'APPROVE', comment: 'Dispatched' });
+    expect(approveRes.status).toBe(200);
+    expect(approveRes.body.data.status).toBe('IN_TRANSIT');
+
+    const destIncomingAfter = await request(app)
+      .get('/api/v1/transfers?direction=in')
+      .set('Authorization', `Bearer ${destToken}`);
+    expect((destIncomingAfter.body.data as Array<{ id: string }>).some((t) => t.id === trf1Id)).toBe(true);
+
+    const destTasksAfter = await request(app)
+      .get('/api/v1/tasks/my')
+      .set('Authorization', `Bearer ${destToken}`);
+    expect((destTasksAfter.body.data as Array<{ refId: string }>).some((t) => t.refId === trf1Id)).toBe(true);
+
+    const destNotifAfter = await prisma.notification.findFirst({
+      where: { userId: destUserId, type: 'TRANSFER_INCOMING', refId: trf1Id },
+    });
+    expect(destNotifAfter).not.toBeNull();
+
+    // Source WH-MAIN staff is NOT assigned to Store A -> 403 LOCATION_FORBIDDEN
     const staffReceiveForbidden = await request(app)
-      .post(`/api/v1/transfers/${transferId}/receive`)
+      .post(`/api/v1/transfers/${trf1Id}/receive`)
       .set('Authorization', `Bearer ${staffToken}`)
       .set('Idempotency-Key', crypto.randomUUID())
-      .send({ lines: [{ itemId, receivedQty: 10 }] });
+      .send({ lines: [{ itemId, receivedQty: 4 }] });
     expect(staffReceiveForbidden.status).toBe(403);
     expect(staffReceiveForbidden.body.error.code).toBe('LOCATION_FORBIDDEN');
 
-    // Admin receives full qty at Store A -> RECEIVED
-    const adminReceive = await request(app)
-      .post(`/api/v1/transfers/${transferId}/receive`)
+    // Assigned destination staff receives at Store A -> RECEIVED
+    const destReceive = await request(app)
+      .post(`/api/v1/transfers/${trf1Id}/receive`)
+      .set('Authorization', `Bearer ${destToken}`)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({ lines: [{ itemId, receivedQty: 4 }] });
+    expect(destReceive.status).toBe(200);
+    expect(destReceive.body.data.status).toBe('RECEIVED');
+
+    expect((await getLocationSummary(itemId, mainWarehouseId))?.onHand).toBe(36);
+    expect((await getLocationSummary(itemId, storeAId))?.onHand).toBe(4);
+
+    // 2. Reject flow: staff creates transfer -> admin rejects -> releases reservation & notifies creator
+    const trfRejectCreate = await request(app)
+      .post('/api/v1/transfers')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({
+        fromLocationId: mainWarehouseId,
+        toLocationId: storeAId,
+        lines: [{ itemId, qty: 6 }],
+      });
+    expect(trfRejectCreate.status).toBe(201);
+    const trfRejectId = trfRejectCreate.body.data.id as string;
+
+    const rejectRes = await request(app)
+      .post(`/api/v1/transfers/${trfRejectId}/decision`)
       .set('Authorization', `Bearer ${adminToken}`)
       .set('Idempotency-Key', crypto.randomUUID())
-      .send({ lines: [{ itemId, receivedQty: 10 }] });
-    expect(adminReceive.status).toBe(200);
-    expect(adminReceive.body.data.status).toBe('RECEIVED');
+      .send({ decision: 'REJECT', comment: 'Hold stock for local order' });
+    expect(rejectRes.status).toBe(200);
+    expect(rejectRes.body.data.status).toBe('REJECTED');
 
-    const destStock = await getLocationSummary(itemId, storeAId);
-    expect(destStock?.onHand).toBe(10);
-    expect(destStock?.inTransit).toBe(0);
-
-    const trfAudits = await prisma.auditLog.findMany({
-      where: { entity: 'transfer', entityId: transferId },
+    expect(await getLocationSummary(itemId, mainWarehouseId)).toMatchObject({
+      onHand: 36,
+      reserved: 0,
+      available: 36,
     });
-    expect(trfAudits.map((a) => a.action)).toEqual(
-      expect.arrayContaining(['TRANSFER_CREATED', 'TRANSFER_RECEIVED']),
-    );
+    const creatorRejectNotif = await prisma.notification.findFirst({
+      where: { userId: creatorId, type: 'REQUEST_DECIDED', refId: trfRejectId },
+    });
+    expect(creatorRejectNotif).not.toBeNull();
+    expect(creatorRejectNotif?.title).toContain('rejected');
+
+    // 3. Admin-created transfer counts as approved immediately (IN_TRANSIT)
+    const adminCreate = await request(app)
+      .post('/api/v1/transfers')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({
+        fromLocationId: mainWarehouseId,
+        toLocationId: storeAId,
+        lines: [{ itemId, qty: 5 }],
+      });
+    expect(adminCreate.status).toBe(201);
+    expect(adminCreate.body.data.status).toBe('IN_TRANSIT');
+    expect((await getLocationSummary(itemId, mainWarehouseId))?.onHand).toBe(31);
   });
 
   it('requires approval above transferApprovalQty, handles rejection, short-receive MISMATCH, and ADJUST_SOURCE / ACCEPT resolution', async () => {
@@ -235,16 +374,18 @@ describe('Transfers module (/api/v1/transfers)', () => {
     const totalWhOnHand = whBalances.reduce((acc, b) => acc + Number(b.onHand), 0);
     expect(totalWhOnHand).toBe(32);
 
-    // 3. Test ACCEPT resolution leaves source unchanged
+    // 3. Test ACCEPT resolution leaves source unchanged (Admin-created transfer counts as approved immediately)
     const trf3Res = await request(app)
       .post('/api/v1/transfers')
-      .set('Authorization', `Bearer ${staffToken}`)
+      .set('Authorization', `Bearer ${adminToken}`)
       .set('Idempotency-Key', crypto.randomUUID())
       .send({
         fromLocationId: mainWarehouseId,
         toLocationId: storeAId,
         lines: [{ itemId, qty: 5 }],
       });
+    expect(trf3Res.status).toBe(201);
+    expect(trf3Res.body.data.status).toBe('IN_TRANSIT');
     const trf3Id = trf3Res.body.data.id as string;
 
     await request(app)
@@ -291,7 +432,7 @@ describe('Transfers module (/api/v1/transfers)', () => {
     for (const f of failedCreates) {
       expect(f.body.error.code).toBe('INSUFFICIENT_STOCK');
     }
-    expect((await getLocationSummary(itemId, mainWarehouseId))?.onHand).toBe(2);
+    expect((await getLocationSummary(itemId, mainWarehouseId))?.available).toBe(2);
 
     // Concurrent approval of a single PENDING_APPROVAL transfer posts once
     const largeItemId = await createItemWithWhStock(30);

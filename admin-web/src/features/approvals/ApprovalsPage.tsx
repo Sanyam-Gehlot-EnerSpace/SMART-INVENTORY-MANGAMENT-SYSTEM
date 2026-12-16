@@ -19,6 +19,8 @@ import {
   type BadgeVariant,
 } from '../../components/ui';
 import { useLocations } from '../warehouses';
+import { TransferDetailSheet } from '../transfers/TransferDetailSheet';
+import { useTransfers, type Transfer } from '../transfers/transfers-api';
 import { ApprovalDetailSheet } from './ApprovalDetailSheet';
 import {
   useDecideRequest,
@@ -63,12 +65,18 @@ export function ApprovalsPage() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [activeRequest, setActiveRequest] = useState<ApprovalRequest | null>(null);
+  const [activeTransfer, setActiveTransfer] = useState<Transfer | null>(null);
 
   const requestsQuery = useRequests({
     q: search || undefined,
     status,
     type,
     page,
+  });
+  const pendingTransfersQuery = useTransfers({
+    status: 'PENDING_APPROVAL',
+    q: search || undefined,
+    page: 1,
   });
   const decideRequest = useDecideRequest();
   const { data: locationsData } = useLocations();
@@ -77,6 +85,7 @@ export function ApprovalsPage() {
   const locationById = new Map(locations.map((l) => [l.id, l.name]));
   const requests = requestsQuery.data?.data ?? [];
   const pendingRequests = requests.filter((r) => r.status === 'PENDING');
+  const pendingTransfers = pendingTransfersQuery.data?.data ?? [];
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -209,6 +218,57 @@ export function ApprovalsPage() {
         </div>
       </div>
 
+      {pendingTransfers.length > 0 && (
+        <section className="space-y-3" aria-label="Pending transfer approvals">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Transfer Approvals
+            </h2>
+            <Badge variant="warning" className="font-mono">
+              {pendingTransfers.length} pending
+            </Badge>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {pendingTransfers.map((tr) => (
+              <Card
+                key={tr.id}
+                className="flex flex-col justify-between transition-colors hover:bg-[var(--bg-card-raised)]"
+              >
+                <CardContent className="space-y-3 pt-5">
+                  <div className="flex items-start justify-between gap-2">
+                    <Badge variant="info" className="font-mono">
+                      {tr.number}
+                    </Badge>
+                    <Badge variant="warning" dot>
+                      {tr.status}
+                    </Badge>
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-[var(--text-primary)]">
+                      {locationById.get(tr.fromLocationId) ?? tr.fromLocationId} →{' '}
+                      {locationById.get(tr.toLocationId) ?? tr.toLocationId}
+                    </p>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Requested by {tr.createdBy.name} · {tr.lines.length} line(s)
+                    </p>
+                  </div>
+                  <div className="pt-1">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="w-full"
+                      onClick={() => setActiveTransfer(tr)}
+                    >
+                      Review Transfer
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </section>
+      )}
+
       {requestsQuery.isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 3 }).map((_, i) => (
@@ -327,6 +387,23 @@ export function ApprovalsPage() {
               request={activeRequest}
               locations={locations}
               onClose={() => setActiveRequest(null)}
+            />
+          )}
+        </SheetContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(activeTransfer)}
+        onOpenChange={(open) => {
+          if (!open) setActiveTransfer(null);
+        }}
+      >
+        <SheetContent>
+          {activeTransfer && (
+            <TransferDetailSheet
+              transfer={activeTransfer}
+              locations={locations}
+              onClose={() => setActiveTransfer(null)}
             />
           )}
         </SheetContent>

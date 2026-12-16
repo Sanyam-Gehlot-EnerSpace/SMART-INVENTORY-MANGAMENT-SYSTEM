@@ -2,7 +2,11 @@ import type { TransferStatus } from '@prisma/client';
 import { Router, type Request } from 'express';
 import { parsePagination } from '../../lib/paginate.js';
 import { sendData, sendList } from '../../lib/respond.js';
-import { assertOptionalString, assertUuid } from '../../lib/validators.js';
+import {
+  assertNoUnknownKeys,
+  assertOptionalString,
+  assertUuid,
+} from '../../lib/validators.js';
 import { authenticate } from '../../middleware/auth.js';
 import { executeIdempotent, idempotency } from '../../middleware/idempotency.js';
 import { requireAdmin, requirePermission } from '../../middleware/permission.js';
@@ -55,11 +59,17 @@ router.post(
   idempotency,
   async (req, res, next) => {
     try {
+      assertNoUnknownKeys(req.body, ['fromLocationId', 'toLocationId', 'lines']);
       const body = req.body as {
         fromLocationId: string;
         toLocationId: string;
         lines: Array<{ itemId: string; qty: number }>;
       };
+      if (Array.isArray(body.lines)) {
+        for (const line of body.lines) {
+          assertNoUnknownKeys(line, ['itemId', 'qty']);
+        }
+      }
       const result = await executeIdempotent({
         userId: req.user!.id,
         key: req.idempotency!.key,
@@ -92,6 +102,7 @@ router.get('/:id', async (req, res, next) => {
 
 router.post('/:id/decision', requireAdmin, idempotency, async (req, res, next) => {
   try {
+    assertNoUnknownKeys(req.body, ['decision', 'comment']);
     const body = req.body as { decision: 'APPROVE' | 'REJECT'; comment?: string };
     const result = await executeIdempotent({
       userId: req.user!.id,
@@ -116,9 +127,15 @@ router.post('/:id/decision', requireAdmin, idempotency, async (req, res, next) =
 
 router.post('/:id/receive', idempotency, async (req, res, next) => {
   try {
+    assertNoUnknownKeys(req.body, ['lines']);
     const body = req.body as {
       lines: Array<{ itemId: string; receivedQty: number }>;
     };
+    if (Array.isArray(body.lines)) {
+      for (const line of body.lines) {
+        assertNoUnknownKeys(line, ['itemId', 'receivedQty']);
+      }
+    }
     const result = await executeIdempotent({
       userId: req.user!.id,
       key: req.idempotency!.key,
@@ -142,6 +159,7 @@ router.post('/:id/receive', idempotency, async (req, res, next) => {
 
 router.post('/:id/resolve', requireAdmin, idempotency, async (req, res, next) => {
   try {
+    assertNoUnknownKeys(req.body, ['action', 'note']);
     const body = req.body as { action: 'ACCEPT' | 'ADJUST_SOURCE'; note: string };
     const result = await executeIdempotent({
       userId: req.user!.id,
