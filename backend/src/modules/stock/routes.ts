@@ -3,7 +3,12 @@ import { Router, type Request } from 'express';
 import { parsePagination } from '../../lib/paginate.js';
 import { sendData, sendList } from '../../lib/respond.js';
 import type { StockHealth } from '../../lib/serializers.js';
-import { assertDateRange, assertOptionalString, assertUuid } from '../../lib/validators.js';
+import {
+  assertDateRange,
+  assertNoUnknownKeys,
+  assertOptionalString,
+  assertUuid,
+} from '../../lib/validators.js';
 import { authenticate } from '../../middleware/auth.js';
 import { executeIdempotent, idempotency } from '../../middleware/idempotency.js';
 import { requireLocationScope } from '../../middleware/location-scope.js';
@@ -85,10 +90,16 @@ router.get('/movements', async (req, res, next) => {
 
 router.post('/opening', requireAdmin, idempotency, async (req, res, next) => {
   try {
+    assertNoUnknownKeys(req.body, ['locationId', 'lines']);
     const body = req.body as {
       locationId: string;
       lines: Array<{ itemId: string; qty: number; binId?: string }>;
     };
+    if (Array.isArray(body.lines)) {
+      for (const line of body.lines) {
+        assertNoUnknownKeys(line, ['itemId', 'qty', 'binId']);
+      }
+    }
     const result = await executeIdempotent({
       userId: req.user!.id,
       key: req.idempotency!.key,

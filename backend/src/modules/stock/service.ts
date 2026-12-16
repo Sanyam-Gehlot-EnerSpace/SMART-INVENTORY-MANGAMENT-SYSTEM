@@ -626,17 +626,39 @@ export async function postOpeningStock(
   const locationId = assertUuid(input.locationId, 'locationId');
   const lines = assertStockLines(input.lines);
 
-  for (const line of lines) {
+  const seenItemIds = new Set<string>();
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (seenItemIds.has(line.itemId)) {
+      throw new AppError(
+        409,
+        'INVALID_STATE',
+        'Duplicate item in opening stock submission. Submit one opening line per item and use Stock Adjustment for further changes.',
+        [
+          {
+            field: `lines.${i}.itemId`,
+            message: 'Duplicate item in opening stock; use Adjustment for additional quantities',
+          },
+        ],
+      );
+    }
+    seenItemIds.add(line.itemId);
+
     const existing = await repo.findExistingOpeningMovement(tx, {
       itemId: line.itemId,
       locationId,
-      binId: line.binId ?? null,
     });
     if (existing) {
       throw new AppError(
         409,
         'INVALID_STATE',
-        'Opening stock has already been posted for this item and location',
+        'Opening stock has already been posted for this item and location. Use Stock Adjustment instead.',
+        [
+          {
+            field: `lines.${i}.itemId`,
+            message: 'Opening stock already posted; use Stock Adjustment instead',
+          },
+        ],
       );
     }
   }

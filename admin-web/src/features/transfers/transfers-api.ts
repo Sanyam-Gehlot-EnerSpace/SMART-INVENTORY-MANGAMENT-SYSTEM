@@ -58,6 +58,7 @@ function invalidateTransferQueries(qc: ReturnType<typeof useQueryClient>) {
   void qc.invalidateQueries({ queryKey: ['transfers'] });
   void qc.invalidateQueries({ queryKey: ['stock'] });
   void qc.invalidateQueries({ queryKey: ['movements'] });
+  void qc.invalidateQueries({ queryKey: ['dashboard'] });
 }
 
 export function useCreateTransfer() {

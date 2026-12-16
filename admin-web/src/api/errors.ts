@@ -25,10 +25,14 @@ const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
 };
 
 export function mapErrorCodeToMessage(code?: string, fallback?: string): string {
+  const trimmed = fallback?.trim();
+  if (code === 'INVALID_STATE' && trimmed) {
+    return trimmed;
+  }
   if (code && code in ERROR_MESSAGES) {
     return ERROR_MESSAGES[code as ApiErrorCode];
   }
-  return fallback || 'An unexpected error occurred. Please try again.';
+  return trimmed || 'An unexpected error occurred. Please try again.';
 }
 
 export class ApiError extends Error {

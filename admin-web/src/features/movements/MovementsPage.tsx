@@ -162,6 +162,11 @@ export function MovementsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
+            <Button variant="secondary" onClick={() => setOperationMode('opening')}>
+              Opening Stock
+            </Button>
+          )}
           <Button variant="secondary" onClick={() => setOperationMode('in')}>
             <ArrowDownLeft className="h-4 w-4 text-[var(--healthy)]" aria-hidden="true" />
             Stock In

@@ -559,4 +559,111 @@ describe('Stock module, postMovement, idempotency, concurrency & location scope'
     expect(balRes.status).toBe(200);
     expect(balRes.body.data[0].onHand).toBe(-3);
   });
+
+  it('enforces opening stock rules: admin only, atomicity, bin belongs to location, active location, 1 opening per item+location, and idempotency', async () => {
+    const itemA = await createTestItem('OPEN-A');
+    const itemB = await createTestItem('OPEN-B');
+
+    // Non-admin rejected
+    const staffOpen = await request(app)
+      .post('/api/v1/stock/opening')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({ locationId: mainWarehouseId, lines: [{ itemId: itemA, qty: 10 }] });
+    expect(staffOpen.status).toBe(403);
+
+    // Qty <= 0 or > 3 decimals rejected
+    const zeroQty = await request(app)
+      .post('/api/v1/stock/opening')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({ locationId: mainWarehouseId, lines: [{ itemId: itemA, qty: 0 }] });
+    expect(zeroQty.status).toBe(400);
+
+    const fourDecimals = await request(app)
+      .post('/api/v1/stock/opening')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({ locationId: mainWarehouseId, lines: [{ itemId: itemA, qty: 1.2345 }] });
+    expect(fourDecimals.status).toBe(400);
+
+    // Atomicity: line 1 valid (itemA), line 2 bin from Store A (wrong location) -> all rolled back
+    const storeBin = await prisma.bin.findFirstOrThrow({ where: { locationId: storeAId } });
+    const atomicFail = await request(app)
+      .post('/api/v1/stock/opening')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({
+        locationId: mainWarehouseId,
+        lines: [
+          { itemId: itemA, qty: 5, binId: binA1Id },
+          { itemId: itemB, qty: 5, binId: storeBin.id },
+        ],
+      });
+    expect(atomicFail.status).toBe(409);
+    expect(
+      await prisma.stockMovement.count({
+        where: { itemId: { in: [itemA, itemB] }, locationId: mainWarehouseId },
+      }),
+    ).toBe(0);
+
+    // Inactive location rejected
+    const inactiveLoc = await prisma.location.create({
+      data: {
+        name: `Inactive Open ${Date.now()}`,
+        code: `INO-${String(Date.now()).slice(-6)}`,
+        type: 'WAREHOUSE',
+        active: false,
+      },
+    });
+    const inactiveOpen = await request(app)
+      .post('/api/v1/stock/opening')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({ locationId: inactiveLoc.id, lines: [{ itemId: itemA, qty: 5 }] });
+    expect(inactiveOpen.status).toBe(409);
+    await prisma.location.delete({ where: { id: inactiveLoc.id } });
+
+    // Valid opening stock with 3 decimals + Idempotency-Key replay
+    const idemKey = crypto.randomUUID();
+    const okOpen = await request(app)
+      .post('/api/v1/stock/opening')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Idempotency-Key', idemKey)
+      .send({
+        locationId: mainWarehouseId,
+        lines: [{ itemId: itemA, qty: 12.345, binId: binA1Id }],
+      });
+    expect(okOpen.status).toBe(201);
+    expect(okOpen.body.data[0].type).toBe('OPENING');
+    expect(okOpen.body.data[0].qty).toBe(12.345);
+
+    const replayOpen = await request(app)
+      .post('/api/v1/stock/opening')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Idempotency-Key', idemKey)
+      .send({
+        locationId: mainWarehouseId,
+        lines: [{ itemId: itemA, qty: 12.345, binId: binA1Id }],
+      });
+    expect(replayOpen.status).toBe(201);
+
+    // Second attempt for same item + location (even with different bin) rejected & mentions Adjustment
+    const secondOpen = await request(app)
+      .post('/api/v1/stock/opening')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({
+        locationId: mainWarehouseId,
+        lines: [{ itemId: itemA, qty: 5, binId: binA2Id }],
+      });
+    expect(secondOpen.status).toBe(409);
+    expect(String(secondOpen.body.error.message)).toMatch(/adjustment/i);
+
+    const dbMovements = await prisma.stockMovement.findMany({
+      where: { itemId: itemA, locationId: mainWarehouseId, type: 'OPENING' },
+    });
+    expect(dbMovements).toHaveLength(1);
+    expect(Number(dbMovements[0]!.qty)).toBe(12.345);
+  });
 });

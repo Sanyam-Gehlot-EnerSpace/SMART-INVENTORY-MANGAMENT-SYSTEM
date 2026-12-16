@@ -108,13 +108,12 @@ export async function findReversalOfMovement(
 
 export async function findExistingOpeningMovement(
   tx: Prisma.TransactionClient,
-  params: { itemId: string; locationId: string; binId: string | null },
+  params: { itemId: string; locationId: string },
 ) {
   return tx.stockMovement.findFirst({
     where: {
       itemId: params.itemId,
       locationId: params.locationId,
-      binId: params.binId,
       type: 'OPENING' as MovementType,
     },
     select: { id: true },

@@ -65,6 +65,8 @@ export function useMovements(filters: {
 function invalidateStockQueries(qc: ReturnType<typeof useQueryClient>) {
   void qc.invalidateQueries({ queryKey: ['movements'] });
   void qc.invalidateQueries({ queryKey: ['stock'] });
+  void qc.invalidateQueries({ queryKey: ['items'] });
+  void qc.invalidateQueries({ queryKey: ['dashboard'] });
 }
 
 export function usePostStockIn() {

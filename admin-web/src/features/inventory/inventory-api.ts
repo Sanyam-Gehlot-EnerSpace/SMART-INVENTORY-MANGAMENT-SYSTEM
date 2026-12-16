@@ -175,7 +175,10 @@ export function useSetReorderRules() {
         method: 'PUT',
         body: JSON.stringify({ rules }),
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['stock'] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['stock'] });
+      void qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
   });
 }
 
@@ -197,8 +200,10 @@ export function usePostOpeningStock() {
         body: JSON.stringify({ locationId, lines }),
       }),
     onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['items'] });
       void qc.invalidateQueries({ queryKey: ['stock'] });
       void qc.invalidateQueries({ queryKey: ['movements'] });
+      void qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 }
