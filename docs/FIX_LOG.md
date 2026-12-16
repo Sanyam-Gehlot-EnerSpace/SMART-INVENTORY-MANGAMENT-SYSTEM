@@ -49,3 +49,50 @@
 ### 5. Stability, Performance & UI/UX (`4ade07b`) — **PASS (Automated + Phone) / UNTESTED (Lighthouse)**
 - **Fixes:** Removed `BackdropFilter` from `GlassCard` (`staff-app/lib/shared/widgets/glass_card.dart`), removed redundant static auth barrel exports in `admin-web/src/features/auth/index.ts` (`391.61 kB -> 297.56 kB` main bundle), and bounded task/report queries (`take: 100` / `take: 10_000`).
 - **Final Automated Checks:** `backend` (`53/53` tests, lint, typecheck, build, `e2e.ts` Checks 0–10), `admin-web` (`40/40` tests, lint, typecheck, build), `staff-app` (`57/57` tests, `flutter analyze`) all passed after final edits.
+
+---
+
+# Fix Log — Bugs A1–A3, Deep Audit & Vercel Release Readiness
+
+**Commits (`main`, local only, not pushed):**
+- `76b8ae6` — Contract (`00_PROJECT_SETUP_AND_CONTRACT.md` §6.4, `docs/api/openapi.yaml`, `admin-web/src/api/schema.d.ts`)
+- `a9cfc5f` — Bug 1: Strict reorder-rule & money validation + web/mobile numeric input guards
+- `ece9773` — Bug 2: Admin-only Opening Stock rules (`Adjustment` guidance, atomic lines, live query invalidation)
+- `423d389` — Bug 3: Default `transferApprovalQty = 0`, two-session transfer approval gating, and web Approvals Inbox integration
+- `d0cfa55` — Deep Audit P1/P2 fixes & Vercel serverless/Blob/PG rate-limit/signed Android readiness
+
+**Live DB & Environment Check:**
+- Fixed duplicate `DATABASE_URL=` line in `backend/.env`; verified `backend/.env` points solely at `127.0.0.1:5432/inventory` (PostgreSQL 16.16 Homebrew; Docker/OrbStack daemon inactive).
+- Applied all 8 Prisma migrations cleanly (`20261214120000_init` through `20261216140000_rate_limit_store`) on both `inventory` and `inventory_test`; verified `settings.transfer_approval_qty = 0.000`.
+
+## Bug Fixes (A1–A3)
+
+1. **Bug A1 (Reorder Rules & Prices) — PASS (Backend + Web Unit/Integration + Mobile Widget + Live HTTP/PG)**
+   - **Root Causes:** `setItemReorderRules` did not enforce `min <= reorderLevel <= max`, silently deduplicated duplicate `locationId` entries instead of rejecting them, and ignored `location.active`. `ItemFormSheet.tsx` used native `<Input type="number">` + `Number(...)` casting (conflating empty string with `0`, allowing `e`/`+`/`-`/scientific notation, hiding per-column inline errors, and keeping submit enabled while invalid).
+   - **Fixes:** Added `assertMoneyString` and strict decimal/range checks across `backend/src/lib/validators.ts`, `items/service.ts`, `items/repo.ts`, `items/csv-import.ts`, and `assertNoUnknownKeys` on `items/routes.ts`; added `admin-web/src/components/ui/numeric-input.ts` and string-state validation + non-blocking `sellingPrice < costPrice` warning in `ItemFormSheet.tsx`; added input formatter and Apply-button disable guard to `staff-app/lib/shared/widgets/qty_stepper.dart`.
+   - **Evidence:** `items.test.ts` (6/6), `inventory.test.tsx` (4/4), `s3_flows_test.dart` (9/9), and live HTTP/PG verification (`LIVE-QA-STQUL`: 13 boundary/invalid payloads rejected with 400/404/409; valid `costPrice=120.50`, `sellingPrice=99.00`, `5.000 / 15.125 / 1000000.000` persisted in `items` and `reorder_rules`). **Live Chrome UI click-through: UNTESTED** (`DevToolsActivePort` not open).
+
+2. **Bug A2 (Opening Stock — Admin Web) — PASS (Backend + Web Unit/Integration + Live HTTP/PG)**
+   - **Root Causes:** `postOpeningStock` checked uniqueness per `(itemId, locationId, binId)` instead of `(itemId, locationId)`, used a generic error message without mentioning Stock Adjustment, and `usePostOpeningStock` skipped `['dashboard']` / `['items']` cache invalidation; `errors.ts` overwrote `INVALID_STATE` messages in the UI; `StockOperationSheet.tsx` lacked an Opening Stock mode.
+   - **Fixes:** Scoped `findExistingOpeningMovement` to `(itemId, locationId, 'OPENING')`, added intra-request duplicate-item check and `'Use Stock Adjustment instead'` message, added `'opening'` mode + strict numeric inputs to `StockOperationSheet.tsx`, preserved backend `INVALID_STATE` text in `errors.ts`, and invalidated `['dashboard']`/`['items']` across `inventory-api.ts`, `movements-api.ts`, and `transfers-api.ts`.
+   - **Evidence:** `stock.test.ts` (6/6), `admin-web` Vitest (`18/18` files passed), live HTTP/PG check (`403` for staff, `409` mismatched bin, idempotent `201` replay, `409 INVALID_STATE` with Adjustment guidance on 2nd attempt, `OPENING` row in `stock_movements`). **Live Chrome cache refresh visual check: UNTESTED** (`DevToolsActivePort` not open).
+
+3. **Bug A3 (Transfer Approval) — PASS (Backend + Web Unit/Integration + Live Two-Session HTTP/PG)**
+   - **Root Causes:** Default `transferApprovalQty` was `20` instead of `0`; `listTransfers` / `getTransferById` leaked `PENDING_APPROVAL`/`REJECTED` transfers to destination-only staff; staff-created transfers failed to notify Admins (`REQUEST_PENDING`); Admin-created transfers weren't auto-approved; `REJECT` didn't notify creators; `ApprovalsPage.tsx` omitted pending transfers.
+   - **Fixes:** Migration `20261216120000_default_transfer_approval_zero` + `DEFAULT_SETTINGS.transferApprovalQty = 0`; server-side state/visibility/self-approval enforcement in `transfers/service.ts` + `transfers/routes.ts`; Transfer Approvals section added to `admin-web/src/features/approvals/ApprovalsPage.tsx`.
+   - **Evidence:** `transfers.test.ts`, `settings.test.ts`, `tasks-notifications.test.ts` (7/7), `approvals.test.tsx`/`transfers.test.tsx`/`settings.test.tsx` (7/7), and live two-session HTTP+PG check proving destination staff saw `0` incoming transfers, `0` transfer tasks, `0` notifications, `403` on detail, `409 INVALID_STATE` on early `/receive`, then received notification + stock (`WH-MAIN=20.500`, `ST-A=5.000`, `reserved=0.000`) only after Admin `APPROVE`, and reservation release + `REQUEST_DECIDED` notification on `REJECT`. **Live physical phone re-test: UNTESTED** (phone not connected via ADB/wireless in this session).
+
+## Security & Vercel Release Audit Summary (`d0cfa55`)
+
+- **Fixed P1/P2:**
+  - `backend`: Switched rate limiting from memory to shared PG `rate_limit_buckets` (`PostgresRateLimitStore` + `validate: { singleCount: false }` eliminating double-count warnings); added `backend/api/index.ts` serverless entry + `backend/vercel.json` + `trust proxy` + `backend/openapi.yaml` sync test; upgraded `multer@^2.0.0`; capped uploads at `4 MB` + added `@vercel/blob` storage when `BLOB_READ_WRITE_TOKEN` is set; added `directUrl` (`prisma@6.19.3`) + global Prisma singleton; added `NODE_ENV=production` block in `seed.ts` + `npm run admin:create`; enforced >=32-char prod `JWT_SECRET`.
+  - `admin-web`: Upgraded `zod` `3.x -> 4.x` (`npm audit --omit=dev` now 0 vulnerabilities); added `vercel.json` `/api/v1/*` proxy & SPA rewrite; added client-side `<= 4 MB` image compression (`src/lib/compress-image.ts`).
+  - `staff-app`: Enforced HTTPS-only `API_URL` in release builds (`main.dart` / `api_config.dart`); added `4 MB` upload check + `FormatException` banner; configured `key.properties` signing in `android/app/build.gradle.kts` (`AndroidManifest.xml` labeled `Smart Inventory Staff`); gitignored signing files.
+- **Residual P3 (`npm audit --omit=dev` in `backend/`):** Reports 8 high transitive advisories inside `@prisma/config` (`deepmerge-ts`, `effect` — Prisma CLI only, not imported at runtime) and `@vercel/blob` (`@vercel/oidc -> @vercel/cli-config -> zod <4.6.6`, where `npm audit fix --force` downgrades `@vercel/blob`). Runtime request validation in Express/OpenAPI does not invoke `zod`.
+- **Clean CI & Live Verification Results (on `d0cfa55`):**
+  - `backend`: `npm run lint`, `npm run typecheck`, `npm test` (`15/15` files, `56/56` tests), `npm run build`, `npm run vercel-build` — all passed.
+  - `admin-web`: `npm run api:types && git diff --exit-code src/api/schema.d.ts`, `npm run lint`, `npm run typecheck`, `npm test` (`18/18` files, `43/43` tests), `npm run build`, `npm audit --omit=dev` (0 vulns) — all passed.
+  - `staff-app`: `flutter analyze`, `flutter test` (`57/57` tests) — all passed.
+  - `backend/scripts/e2e.ts` live against port `4001` + PG `inventory`: Checks 0–10 passed (`22` item-location pairs reconciled).
+  - Secret scan across `git log --all` (`ghp_`, RSA keys, `vercel_blob_rw_` token prefix): clean (only placeholder doc example in `backend/.env.example`).
+- **Docs:** Added deployment runbook, dashboard instructions, env var NAMES, release APK/AAB signing & backup guide, and rollback/backup/restore steps in [LAUNCH.md](LAUNCH.md).
