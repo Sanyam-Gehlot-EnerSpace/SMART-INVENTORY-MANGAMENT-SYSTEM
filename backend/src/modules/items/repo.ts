@@ -126,7 +126,7 @@ export async function findLocationsByIds(ids: string[]) {
   }
   return prisma.location.findMany({
     where: { id: { in: ids } },
-    select: { id: true },
+    select: { id: true, active: true },
   });
 }
 

@@ -6,8 +6,9 @@ import { executeIdempotent } from '../../middleware/idempotency.js';
 import type { ActorMeta } from '../master-data/service.js';
 import { serializeItem, type SerializedItem } from './serializer.js';
 
+import { MAX_MONEY_VALUE } from '../../lib/validators.js';
 const MAX_IMPORT_ROWS = 500;
-const MONEY_PATTERN = /^\d+(\.\d{1,2})?$/;
+const MONEY_PATTERN = /^(0|[1-9]\d*)(\.\d{1,2})?$/;
 
 export interface CsvImportRowError {
   row: number;
@@ -123,7 +124,17 @@ function parseMoneyOptional(
     });
     return undefined;
   }
-  return Number(value).toFixed(2);
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric) || numeric > MAX_MONEY_VALUE) {
+    errors.push({
+      row,
+      ...(sku ? { sku } : {}),
+      field,
+      message: `Must not exceed ${MAX_MONEY_VALUE}`,
+    });
+    return undefined;
+  }
+  return numeric.toFixed(2);
 }
 
 export async function previewCsvImport(csvText: string): Promise<CsvImportPreviewResult> {

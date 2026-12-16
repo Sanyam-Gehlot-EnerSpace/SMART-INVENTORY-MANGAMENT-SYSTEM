@@ -3,11 +3,16 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useIdempotencyKey } from '../../api/use-idempotency-key';
 import { extractFieldErrors, isApiError } from '../../api/errors';
 import {
+  acceptNumericChange,
   Button,
   DialogHeader,
   FormField,
+  handleNumericKeyDown,
+  handleNumericPaste,
   Input,
   Select,
+  validateMoneyString,
+  validateQuantityString,
 } from '../../components/ui';
 import { useAuth } from '../auth';
 import { useBins, type Brand, type Category, type Location, type Unit } from '../warehouses';
@@ -20,6 +25,20 @@ import {
   type Item,
   type ReorderRule,
 } from './inventory-api';
+
+interface ReorderRuleDraft {
+  locationId: string;
+  min: string;
+  reorderLevel: string;
+  max: string;
+}
+
+interface RuleRowErrors {
+  locationId?: string;
+  min?: string;
+  reorderLevel?: string;
+  max?: string;
+}
 
 export interface ItemPrefill {
   name: string;
@@ -71,8 +90,8 @@ export function ItemFormSheet({
   const [imageUrl, setImageUrl] = useState(item?.imageUrl ?? '');
   const [uploadingImage, setUploadingImage] = useState(false);
 
-  // Reorder rules (admin only per OpenAPI)
-  const [rules, setRules] = useState<ReorderRule[]>([]);
+  // Reorder rules (admin only per OpenAPI) - keep strings so "" !== "0"
+  const [rules, setRules] = useState<ReorderRuleDraft[]>([]);
 
   // Opening stock (optional on create, admin only per OpenAPI)
   const [openingLocationId, setOpeningLocationId] = useState('');
@@ -90,58 +109,169 @@ export function ItemFormSheet({
 
   const { data: binsData } = useBins(openingLocationId || null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [serverFieldErrors, setServerFieldErrors] = useState<Record<string, string>>({});
+
+  const activeLocations = locations.filter((l) => l.active);
+  const locationById = new Map(locations.map((l) => [l.id, l]));
+
+  const clearServerError = (key: string) => {
+    setServerFieldErrors((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
 
   const addRule = () => {
     const used = new Set(rules.map((r) => r.locationId));
-    const nextLoc = locations.find((l) => !used.has(l.id)) ?? locations[0];
+    const nextLoc = activeLocations.find((l) => !used.has(l.id));
     if (!nextLoc) return;
+    setRulesSaved(false);
     setRules((prev) => [
       ...prev,
-      { locationId: nextLoc.id, min: 5, reorderLevel: 10, max: 50 },
+      { locationId: nextLoc.id, min: '5', reorderLevel: '10', max: '50' },
     ]);
   };
 
-  const updateRule = (index: number, patch: Partial<ReorderRule>) => {
+  const updateRule = (index: number, patch: Partial<ReorderRuleDraft>) => {
+    setRulesSaved(false);
     setRules((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
   };
 
   const removeRule = (index: number) => {
+    setRulesSaved(false);
     setRules((prev) => prev.filter((_, i) => i !== index));
   };
+
+  // Live validation across every column
+  const clientFieldErrors: Record<string, string> = {};
+  if (!sku.trim()) clientFieldErrors.sku = 'SKU is required.';
+  else if (sku.trim().length > 64) clientFieldErrors.sku = 'SKU must be at most 64 characters.';
+
+  if (!name.trim()) clientFieldErrors.name = 'Item name is required.';
+  else if (name.trim().length > 120) clientFieldErrors.name = 'Item name must be at most 120 characters.';
+
+  if (barcode.trim().length > 64) clientFieldErrors.barcode = 'Barcode must be at most 64 characters.';
+  if (!categoryId) clientFieldErrors.categoryId = 'Category is required.';
+  if (!unitId) clientFieldErrors.unitId = 'Unit is required.';
+
+  const sellingCheck = validateMoneyString(sellingPrice, 'Selling price');
+  if (sellingCheck.error) clientFieldErrors.sellingPrice = sellingCheck.error;
+
+  const costCheck = canViewCost ? validateMoneyString(costPrice, 'Cost price') : {};
+  if (costCheck.error) clientFieldErrors.costPrice = costCheck.error;
+
+  const sellingBelowCostWarning =
+    canViewCost &&
+    sellingCheck.numeric !== undefined &&
+    costCheck.numeric !== undefined &&
+    sellingCheck.numeric < costCheck.numeric;
+
+  const ruleRowErrors: RuleRowErrors[] = [];
+  const parsedRules: ReorderRule[] = [];
+  const seenRuleLocations = new Set<string>();
+
+  for (let i = 0; i < rules.length; i++) {
+    const r = rules[i]!;
+    const rowErr: RuleRowErrors = {};
+    const loc = locationById.get(r.locationId);
+    if (!r.locationId) {
+      rowErr.locationId = 'Location is required.';
+    } else if (!loc) {
+      rowErr.locationId = 'Location not found.';
+    } else if (!loc.active) {
+      rowErr.locationId = 'Location is inactive.';
+    } else if (seenRuleLocations.has(r.locationId)) {
+      rowErr.locationId = 'One rule per item and location.';
+    }
+    if (r.locationId) {
+      seenRuleLocations.add(r.locationId);
+    }
+
+    const minRes = validateQuantityString(r.min, 'Min', { allowZero: true, required: true });
+    if (minRes.error) rowErr.min = minRes.error;
+
+    const reorderRes = validateQuantityString(r.reorderLevel, 'Reorder', {
+      allowZero: true,
+      required: true,
+    });
+    if (reorderRes.error) rowErr.reorderLevel = reorderRes.error;
+
+    const maxRes = validateQuantityString(r.max, 'Max', { allowZero: true, required: true });
+    if (maxRes.error) rowErr.max = maxRes.error;
+
+    if (
+      minRes.numeric !== undefined &&
+      maxRes.numeric !== undefined &&
+      maxRes.numeric < minRes.numeric
+    ) {
+      rowErr.max = 'Max must be >= min.';
+    }
+    if (
+      minRes.numeric !== undefined &&
+      reorderRes.numeric !== undefined &&
+      reorderRes.numeric < minRes.numeric
+    ) {
+      rowErr.reorderLevel = 'Reorder must be >= min.';
+    } else if (
+      maxRes.numeric !== undefined &&
+      reorderRes.numeric !== undefined &&
+      reorderRes.numeric > maxRes.numeric
+    ) {
+      rowErr.reorderLevel = 'Reorder must be <= max.';
+    }
+
+    ruleRowErrors.push(rowErr);
+    if (
+      !rowErr.locationId &&
+      !rowErr.min &&
+      !rowErr.reorderLevel &&
+      !rowErr.max &&
+      minRes.numeric !== undefined &&
+      reorderRes.numeric !== undefined &&
+      maxRes.numeric !== undefined
+    ) {
+      parsedRules.push({
+        locationId: r.locationId,
+        min: minRes.numeric,
+        reorderLevel: reorderRes.numeric,
+        max: maxRes.numeric,
+      });
+    }
+  }
+
+  const openingQtyCheck =
+    !item && openingLocationId
+      ? validateQuantityString(openingQty, 'Opening quantity', {
+          allowZero: false,
+          required: true,
+        })
+      : {};
+  if (openingQtyCheck.error) {
+    clientFieldErrors.openingQty = openingQtyCheck.error;
+  }
+  if (!item && openingLocationId) {
+    const openLoc = locationById.get(openingLocationId);
+    if (openLoc && !openLoc.active) {
+      clientFieldErrors.openingLocationId = 'Opening location must be active.';
+    }
+  }
+
+  const mergedErrors = { ...clientFieldErrors, ...serverFieldErrors };
+  const hasRuleErrors = ruleRowErrors.some(
+    (r) => r.locationId || r.min || r.reorderLevel || r.max,
+  );
+  const hasValidationErrors =
+    Object.keys(clientFieldErrors).length > 0 || hasRuleErrors;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-    setFieldErrors({});
+    setServerFieldErrors({});
 
-    const nextFieldErrors: Record<string, string> = {};
-    if (!sku.trim()) nextFieldErrors.sku = 'SKU is required.';
-    if (!name.trim()) nextFieldErrors.name = 'Item name is required.';
-    if (!categoryId) nextFieldErrors.categoryId = 'Category is required.';
-    if (!unitId) nextFieldErrors.unitId = 'Unit is required.';
-
-    const parsedOpeningQty = openingQty.trim() ? Number(openingQty) : 0;
-    if (!item && openingLocationId && (!Number.isFinite(parsedOpeningQty) || parsedOpeningQty <= 0)) {
-      nextFieldErrors.openingQty = 'Opening stock quantity must be greater than 0.';
-    }
-    if (
-      rules.some(
-        (r) =>
-          !Number.isFinite(r.min) ||
-          !Number.isFinite(r.reorderLevel) ||
-          !Number.isFinite(r.max) ||
-          r.min < 0 ||
-          r.reorderLevel < 0 ||
-          r.max < r.min,
-      )
-    ) {
-      nextFieldErrors.rules = 'Reorder levels must be non-negative and max must be >= min.';
-    }
-
-    if (Object.keys(nextFieldErrors).length > 0) {
-      setFieldErrors(nextFieldErrors);
-      setFormError('Please check the highlighted fields.');
+    if (hasValidationErrors) {
+      setFormError('Please fix the highlighted validation errors.');
       return;
     }
 
@@ -181,18 +311,24 @@ export function ItemFormSheet({
       }
 
       const savedItemId = savedItem?.id;
-      if (savedItemId && isAdmin && rules.length > 0 && !rulesSaved) {
-        await setReorderRules.mutateAsync({ id: savedItemId, rules });
+      if (savedItemId && isAdmin && parsedRules.length > 0 && !rulesSaved) {
+        await setReorderRules.mutateAsync({ id: savedItemId, rules: parsedRules });
         setRulesSaved(true);
       }
 
-      if (!item && savedItemId && isAdmin && openingLocationId && parsedOpeningQty > 0) {
+      if (
+        !item &&
+        savedItemId &&
+        isAdmin &&
+        openingLocationId &&
+        openingQtyCheck.numeric !== undefined
+      ) {
         await postOpeningStock.mutateAsync({
           locationId: openingLocationId,
           lines: [
             {
               itemId: savedItemId,
-              qty: parsedOpeningQty,
+              qty: openingQtyCheck.numeric,
               binId: openingBinId || undefined,
             },
           ],
@@ -209,7 +345,7 @@ export function ItemFormSheet({
     } catch (err) {
       if (isApiError(err)) {
         markOpeningRejected();
-        setFieldErrors(extractFieldErrors(err));
+        setServerFieldErrors(extractFieldErrors(err));
         setFormError(err.message);
       } else {
         setFormError('Unable to save item.');
@@ -241,13 +377,16 @@ export function ItemFormSheet({
 
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <FormField label="SKU" error={fieldErrors.sku} required>
+          <FormField label="SKU" error={mergedErrors.sku} required>
             {({ id, describedBy, hasError }) => (
               <Input
                 id={id}
                 maxLength={64}
                 value={sku}
-                onChange={(e) => setSku(e.target.value)}
+                onChange={(e) => {
+                  clearServerError('sku');
+                  setSku(e.target.value);
+                }}
                 placeholder="SKU-001"
                 hasError={hasError}
                 aria-describedby={describedBy}
@@ -256,13 +395,16 @@ export function ItemFormSheet({
             )}
           </FormField>
 
-          <FormField label="Barcode" error={fieldErrors.barcode}>
+          <FormField label="Barcode" error={mergedErrors.barcode}>
             {({ id, describedBy, hasError }) => (
               <Input
                 id={id}
                 maxLength={64}
                 value={barcode}
-                onChange={(e) => setBarcode(e.target.value)}
+                onChange={(e) => {
+                  clearServerError('barcode');
+                  setBarcode(e.target.value);
+                }}
                 placeholder="8901234567890"
                 hasError={hasError}
                 aria-describedby={describedBy}
@@ -272,13 +414,16 @@ export function ItemFormSheet({
           </FormField>
         </div>
 
-        <FormField label="Item Name" error={fieldErrors.name} required>
+        <FormField label="Item Name" error={mergedErrors.name} required>
           {({ id, describedBy, hasError }) => (
             <Input
               id={id}
               maxLength={120}
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                clearServerError('name');
+                setName(e.target.value);
+              }}
               placeholder="Cordless Drill 18V"
               hasError={hasError}
               aria-describedby={describedBy}
@@ -287,13 +432,16 @@ export function ItemFormSheet({
         </FormField>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <FormField label="Category" error={fieldErrors.categoryId} required>
+          <FormField label="Category" error={mergedErrors.categoryId} required>
             {({ id, hasError }) => (
               <Select
                 id={id}
                 value={categoryId}
                 hasError={hasError}
-                onChange={(e) => setCategoryId(e.target.value)}
+                onChange={(e) => {
+                  clearServerError('categoryId');
+                  setCategoryId(e.target.value);
+                }}
               >
                 <option value="">Select...</option>
                 {categories.map((c) => (
@@ -318,13 +466,16 @@ export function ItemFormSheet({
             )}
           </FormField>
 
-          <FormField label="Unit" error={fieldErrors.unitId} required>
+          <FormField label="Unit" error={mergedErrors.unitId} required>
             {({ id, hasError }) => (
               <Select
                 id={id}
                 value={unitId}
                 hasError={hasError}
-                onChange={(e) => setUnitId(e.target.value)}
+                onChange={(e) => {
+                  clearServerError('unitId');
+                  setUnitId(e.target.value);
+                }}
               >
                 <option value="">Select...</option>
                 {units.map((u) => (
@@ -338,12 +489,22 @@ export function ItemFormSheet({
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <FormField label="Selling Price" error={fieldErrors.sellingPrice}>
+          <FormField label="Selling Price" error={mergedErrors.sellingPrice}>
             {({ id, describedBy, hasError }) => (
               <Input
                 id={id}
+                type="text"
+                inputMode="decimal"
+                maxLength={11}
                 value={sellingPrice}
-                onChange={(e) => setSellingPrice(e.target.value)}
+                onKeyDown={(e) => handleNumericKeyDown(e)}
+                onPaste={(e) => handleNumericPaste(e, { maxDecimals: 2 })}
+                onChange={(e) => {
+                  const accepted = acceptNumericChange(e.target.value, { maxDecimals: 2 });
+                  if (accepted === null) return;
+                  clearServerError('sellingPrice');
+                  setSellingPrice(accepted);
+                }}
                 placeholder="1250.50"
                 hasError={hasError}
                 aria-describedby={describedBy}
@@ -353,12 +514,22 @@ export function ItemFormSheet({
           </FormField>
 
           {canViewCost && (
-            <FormField label="Cost Price" error={fieldErrors.costPrice}>
+            <FormField label="Cost Price" error={mergedErrors.costPrice}>
               {({ id, describedBy, hasError }) => (
                 <Input
                   id={id}
+                  type="text"
+                  inputMode="decimal"
+                  maxLength={11}
                   value={costPrice}
-                  onChange={(e) => setCostPrice(e.target.value)}
+                  onKeyDown={(e) => handleNumericKeyDown(e)}
+                  onPaste={(e) => handleNumericPaste(e, { maxDecimals: 2 })}
+                  onChange={(e) => {
+                    const accepted = acceptNumericChange(e.target.value, { maxDecimals: 2 });
+                    if (accepted === null) return;
+                    clearServerError('costPrice');
+                    setCostPrice(accepted);
+                  }}
                   placeholder="950.00"
                   hasError={hasError}
                   aria-describedby={describedBy}
@@ -369,7 +540,16 @@ export function ItemFormSheet({
           )}
         </div>
 
-        <FormField label="Product Image (jpg/png, max 5 MB)" error={fieldErrors.imageUrl}>
+        {sellingBelowCostWarning && (
+          <div
+            role="status"
+            className="rounded-[var(--radius-inner)] bg-[var(--warning-bg)] px-4 py-2.5 text-xs text-[var(--warning)]"
+          >
+            Warning: Selling price is lower than cost price. You can still save if this is intentional.
+          </div>
+        )}
+
+        <FormField label="Product Image (jpg/png, max 4 MB)" error={mergedErrors.imageUrl}>
           {({ id }) => (
             <div className="flex flex-wrap items-center gap-3">
               <input
@@ -412,14 +592,17 @@ export function ItemFormSheet({
           <div className="space-y-3 rounded-[var(--radius-inner)] border border-[var(--border-hairline)] bg-[var(--bg-card-raised)] p-4">
             <div className="flex items-center justify-between">
               <p className="text-xs font-medium text-[var(--text-secondary)]">
-                Reorder Rules
+                Reorder Rules (min ≤ reorder ≤ max)
               </p>
               <Button
                 type="button"
                 variant="secondary"
                 size="sm"
                 onClick={addRule}
-                disabled={locations.length === 0}
+                disabled={
+                  activeLocations.length === 0 ||
+                  rules.length >= activeLocations.length
+                }
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Add Rule
@@ -428,66 +611,137 @@ export function ItemFormSheet({
 
             {rules.length === 0 ? (
               <p className="text-xs text-[var(--text-tertiary)]">
-                Optional: set min, reorder level, and max stock per location.
+                Optional: set min, reorder level, and max stock per active location.
               </p>
             ) : (
               <div className="space-y-2.5">
-                {rules.map((rule, idx) => (
-                  <div
-                    key={idx}
-                    className="grid grid-cols-1 gap-2 rounded-[var(--radius-bar)] bg-[var(--bg-muted)] p-2.5 sm:grid-cols-5"
-                  >
-                    <Select
-                      aria-label="Rule location"
-                      value={rule.locationId}
-                      onChange={(e) => updateRule(idx, { locationId: e.target.value })}
-                      className="h-9 sm:col-span-2"
+                {rules.map((rule, idx) => {
+                  const rowErr = ruleRowErrors[idx] ?? {};
+                  const locErr = rowErr.locationId ?? mergedErrors[`rules.${idx}.locationId`];
+                  const minErr = rowErr.min ?? mergedErrors[`rules.${idx}.min`];
+                  const reorderErr =
+                    rowErr.reorderLevel ?? mergedErrors[`rules.${idx}.reorderLevel`];
+                  const maxErr = rowErr.max ?? mergedErrors[`rules.${idx}.max`];
+
+                  return (
+                    <div
+                      key={idx}
+                      className="space-y-2 rounded-[var(--radius-bar)] bg-[var(--bg-muted)] p-2.5"
                     >
-                      {locations.map((loc) => (
-                        <option key={loc.id} value={loc.id}>
-                          {loc.name}
-                        </option>
-                      ))}
-                    </Select>
-                    <Input
-                      type="number"
-                      aria-label="Min stock"
-                      placeholder="Min"
-                      value={rule.min}
-                      onChange={(e) => updateRule(idx, { min: Number(e.target.value) })}
-                      className="h-9 font-mono"
-                    />
-                    <Input
-                      type="number"
-                      aria-label="Reorder level"
-                      placeholder="Reorder"
-                      value={rule.reorderLevel}
-                      onChange={(e) =>
-                        updateRule(idx, { reorderLevel: Number(e.target.value) })
-                      }
-                      className="h-9 font-mono"
-                    />
-                    <div className="flex items-center gap-1">
-                      <Input
-                        type="number"
-                        aria-label="Max stock"
-                        placeholder="Max"
-                        value={rule.max}
-                        onChange={(e) => updateRule(idx, { max: Number(e.target.value) })}
-                        className="h-9 font-mono"
-                      />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label="Remove rule"
-                        onClick={() => removeRule(idx)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5 text-[var(--critical)]" />
-                      </Button>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-5">
+                        <div className="sm:col-span-2">
+                          <Select
+                            aria-label="Rule location"
+                            value={rule.locationId}
+                            hasError={Boolean(locErr)}
+                            onChange={(e) => {
+                              clearServerError(`rules.${idx}.locationId`);
+                              updateRule(idx, { locationId: e.target.value });
+                            }}
+                            className="h-9"
+                          >
+                            {activeLocations.map((loc) => (
+                              <option key={loc.id} value={loc.id}>
+                                {loc.name}
+                              </option>
+                            ))}
+                          </Select>
+                          {locErr && (
+                            <p className="mt-1 text-[11px] text-[var(--critical)]">{locErr}</p>
+                          )}
+                        </div>
+
+                        <div>
+                          <Input
+                            type="text"
+                            inputMode="decimal"
+                            aria-label="Min stock"
+                            placeholder="Min"
+                            value={rule.min}
+                            hasError={Boolean(minErr)}
+                            onKeyDown={(e) => handleNumericKeyDown(e)}
+                            onPaste={(e) => handleNumericPaste(e, { maxDecimals: 3 })}
+                            onChange={(e) => {
+                              const accepted = acceptNumericChange(e.target.value, {
+                                maxDecimals: 3,
+                              });
+                              if (accepted === null) return;
+                              clearServerError(`rules.${idx}.min`);
+                              updateRule(idx, { min: accepted });
+                            }}
+                            className="h-9 font-mono"
+                          />
+                          {minErr && (
+                            <p className="mt-1 text-[11px] text-[var(--critical)]">{minErr}</p>
+                          )}
+                        </div>
+
+                        <div>
+                          <Input
+                            type="text"
+                            inputMode="decimal"
+                            aria-label="Reorder level"
+                            placeholder="Reorder"
+                            value={rule.reorderLevel}
+                            hasError={Boolean(reorderErr)}
+                            onKeyDown={(e) => handleNumericKeyDown(e)}
+                            onPaste={(e) => handleNumericPaste(e, { maxDecimals: 3 })}
+                            onChange={(e) => {
+                              const accepted = acceptNumericChange(e.target.value, {
+                                maxDecimals: 3,
+                              });
+                              if (accepted === null) return;
+                              clearServerError(`rules.${idx}.reorderLevel`);
+                              updateRule(idx, { reorderLevel: accepted });
+                            }}
+                            className="h-9 font-mono"
+                          />
+                          {reorderErr && (
+                            <p className="mt-1 text-[11px] text-[var(--critical)]">
+                              {reorderErr}
+                            </p>
+                          )}
+                        </div>
+
+                        <div>
+                          <div className="flex items-center gap-1">
+                            <Input
+                              type="text"
+                              inputMode="decimal"
+                              aria-label="Max stock"
+                              placeholder="Max"
+                              value={rule.max}
+                              hasError={Boolean(maxErr)}
+                              onKeyDown={(e) => handleNumericKeyDown(e)}
+                              onPaste={(e) => handleNumericPaste(e, { maxDecimals: 3 })}
+                              onChange={(e) => {
+                                const accepted = acceptNumericChange(e.target.value, {
+                                  maxDecimals: 3,
+                                });
+                                if (accepted === null) return;
+                                clearServerError(`rules.${idx}.max`);
+                                updateRule(idx, { max: accepted });
+                              }}
+                              className="h-9 font-mono"
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              aria-label="Remove rule"
+                              onClick={() => removeRule(idx)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5 text-[var(--critical)]" />
+                            </Button>
+                          </div>
+                          {maxErr && (
+                            <p className="mt-1 text-[11px] text-[var(--critical)]">{maxErr}</p>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -500,18 +754,21 @@ export function ItemFormSheet({
               Opening Stock (Optional)
             </p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <FormField label="Location">
-                {({ id }) => (
+              <FormField label="Location" error={mergedErrors.openingLocationId}>
+                {({ id, hasError }) => (
                   <Select
                     id={id}
                     value={openingLocationId}
+                    hasError={hasError}
                     onChange={(e) => {
+                      clearServerError('openingLocationId');
+                      clearServerError('locationId');
                       setOpeningLocationId(e.target.value);
                       setOpeningBinId('');
                     }}
                   >
                     <option value="">Skip opening stock</option>
-                    {locations.map((loc) => (
+                    {activeLocations.map((loc) => (
                       <option key={loc.id} value={loc.id}>
                         {loc.name}
                       </option>
@@ -520,11 +777,12 @@ export function ItemFormSheet({
                 )}
               </FormField>
 
-              <FormField label="Bin">
-                {({ id }) => (
+              <FormField label="Bin" error={mergedErrors['lines.0.binId']}>
+                {({ id, hasError }) => (
                   <Select
                     id={id}
                     value={openingBinId}
+                    hasError={hasError}
                     disabled={!openingLocationId}
                     onChange={(e) => setOpeningBinId(e.target.value)}
                   >
@@ -538,16 +796,28 @@ export function ItemFormSheet({
                 )}
               </FormField>
 
-              <FormField label="Quantity">
-                {({ id }) => (
+              <FormField
+                label="Quantity"
+                error={mergedErrors.openingQty ?? mergedErrors['lines.0.qty']}
+              >
+                {({ id, describedBy, hasError }) => (
                   <Input
                     id={id}
-                    type="number"
-                    step="0.001"
-                    min="0"
+                    type="text"
+                    inputMode="decimal"
                     disabled={!openingLocationId}
                     value={openingQty}
-                    onChange={(e) => setOpeningQty(e.target.value)}
+                    hasError={hasError}
+                    aria-describedby={describedBy}
+                    onKeyDown={(e) => handleNumericKeyDown(e)}
+                    onPaste={(e) => handleNumericPaste(e, { maxDecimals: 3 })}
+                    onChange={(e) => {
+                      const accepted = acceptNumericChange(e.target.value, { maxDecimals: 3 });
+                      if (accepted === null) return;
+                      clearServerError('openingQty');
+                      clearServerError('lines.0.qty');
+                      setOpeningQty(accepted);
+                    }}
                     placeholder="10"
                     className="font-mono"
                   />
@@ -558,10 +828,15 @@ export function ItemFormSheet({
         )}
 
         <div className="flex justify-end gap-2 pt-2">
-          <Button variant="ghost" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" showArrow loading={isSubmitting}>
+          <Button
+            type="submit"
+            showArrow
+            loading={isSubmitting}
+            disabled={isSubmitting || uploadingImage || hasValidationErrors}
+          >
             {item ? 'Save Changes' : 'Create Item'}
           </Button>
         </div>

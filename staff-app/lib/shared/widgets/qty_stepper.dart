@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/theme/app_text.dart';
 import '../../core/theme/app_theme.dart';
@@ -32,28 +33,64 @@ class QtyStepper extends StatelessWidget {
 
   Future<void> _editNumber(BuildContext context) async {
     final controller = TextEditingController(text: _fmt(value));
+    String? errorText;
     final entered = await showDialog<num>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Enter quantity'),
-        content: TextField(
-          controller: controller,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final parsed = num.tryParse(controller.text.trim());
-              Navigator.of(ctx).pop(parsed);
-            },
-            child: const Text('Apply'),
-          ),
-        ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final parsed = num.tryParse(controller.text.trim());
+          final isValid = controller.text.trim().isNotEmpty &&
+              RegExp(r'^(0|[1-9]\d*)(\.\d{1,3})?$')
+                  .hasMatch(controller.text.trim()) &&
+              parsed != null &&
+              parsed >= min &&
+              (max == null || parsed <= max!) &&
+              parsed <= 1000000;
+          return AlertDialog(
+            title: const Text('Enter quantity'),
+            content: TextField(
+              controller: controller,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(
+                  RegExp(r'^\d*\.?\d{0,3}$'),
+                ),
+              ],
+              autofocus: true,
+              decoration: InputDecoration(errorText: errorText),
+              onChanged: (raw) {
+                final trimmed = raw.trim();
+                final n = num.tryParse(trimmed);
+                setDialogState(() {
+                  if (trimmed.isEmpty) {
+                    errorText = 'Quantity is required';
+                  } else if (n == null || n < min) {
+                    errorText = 'Must be at least $min';
+                  } else if (max != null && n > max!) {
+                    errorText = 'Must not exceed $max';
+                  } else if (n > 1000000) {
+                    errorText = 'Must not exceed 1,000,000';
+                  } else {
+                    errorText = null;
+                  }
+                });
+              },
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: isValid
+                    ? () => Navigator.of(ctx).pop(parsed)
+                    : null,
+                child: const Text('Apply'),
+              ),
+            ],
+          );
+        },
       ),
     );
     controller.dispose();

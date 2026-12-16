@@ -18,6 +18,15 @@ export {
   SheetContent,
 } from './dialog';
 export { FormField, Input, type FormFieldProps, type InputProps } from './input';
+export {
+  acceptNumericChange,
+  handleNumericKeyDown,
+  handleNumericPaste,
+  MAX_MONEY_AMOUNT,
+  MAX_STOCK_QTY,
+  validateMoneyString,
+  validateQuantityString,
+} from './numeric-input';
 export { MiniStockBar, type MiniStockBarProps } from './mini-stock-bar';
 export { Pagination, type PaginationProps } from './pagination';
 export { Select, type SelectProps } from './select';

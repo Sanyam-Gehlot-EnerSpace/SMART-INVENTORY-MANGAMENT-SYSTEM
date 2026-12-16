@@ -5,7 +5,9 @@ import { AppError } from '../../lib/errors.js';
 import { decimalToQty, isPrismaUniqueConstraintError } from '../../lib/serializers.js';
 import {
   assertHttpUrl,
+  assertMoneyString,
   assertNonEmptyString,
+  assertNoUnknownKeys,
   assertOptionalString,
   assertQuantity,
   assertUuid,
@@ -22,27 +24,6 @@ import {
   serializeStockLevel,
   type SerializedStockLevel,
 } from './serializer.js';
-
-const MONEY_PATTERN = /^\d+(\.\d{1,2})?$/;
-
-function parseMoneyString(value: string | undefined, field: string): string | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  if (!MONEY_PATTERN.test(trimmed)) {
-    throw new AppError(400, 'VALIDATION_ERROR', `Invalid ${field} format`, [
-      { field, message: 'Must be a non-negative decimal string with up to 2 decimals' },
-    ]);
-  }
-  const numeric = Number(trimmed);
-  if (!Number.isFinite(numeric) || numeric > 99_999_999.99) {
-    throw new AppError(400, 'VALIDATION_ERROR', `${field} exceeds maximum allowed price`, [
-      { field, message: 'Must be at most 99999999.99' },
-    ]);
-  }
-  return numeric.toFixed(2);
-}
 
 async function assertReferencesExist(params: {
   categoryId?: string;
@@ -214,8 +195,8 @@ export async function createItem(
   const brandId = input.brandId !== undefined ? assertUuid(input.brandId, 'brandId') : null;
   const unitId = assertUuid(input.unitId, 'unitId');
   const imageUrl = assertHttpUrl(input.imageUrl, 'imageUrl') ?? null;
-  const costPrice = parseMoneyString(input.costPrice, 'costPrice') ?? null;
-  const sellingPrice = parseMoneyString(input.sellingPrice, 'sellingPrice') ?? null;
+  const costPrice = assertMoneyString(input.costPrice, 'costPrice') ?? null;
+  const sellingPrice = assertMoneyString(input.sellingPrice, 'sellingPrice') ?? null;
 
   await assertReferencesExist({
     categoryId,
@@ -310,8 +291,8 @@ export async function updateItem(
     input.imageUrl !== undefined
       ? (assertHttpUrl(input.imageUrl, 'imageUrl') ?? null)
       : undefined;
-  const costPrice = parseMoneyString(input.costPrice, 'costPrice');
-  const sellingPrice = parseMoneyString(input.sellingPrice, 'sellingPrice');
+  const costPrice = assertMoneyString(input.costPrice, 'costPrice');
+  const sellingPrice = assertMoneyString(input.sellingPrice, 'sellingPrice');
 
   await assertReferencesExist({
     categoryId,
@@ -390,39 +371,97 @@ export async function setItemReorderRules(
     ]);
   }
 
-  // Deduplicate by locationId (last entry wins if repeated) and validate bounds.
-  const dedupedMap = new Map<
-    string,
-    { locationId: string; min: number; max: number; reorderLevel: number }
-  >();
+  // Enforce one rule per item and location, active location, and min <= reorderLevel <= max.
+  const seenLocationIds = new Set<string>();
+  const validatedRules: Array<{
+    locationId: string;
+    min: number;
+    max: number;
+    reorderLevel: number;
+  }> = [];
+
   for (let i = 0; i < rules.length; i++) {
     const rule = rules[i]!;
+    assertNoUnknownKeys(rule, ['locationId', 'min', 'max', 'reorderLevel']);
     const locationId = assertUuid(rule.locationId, `rules.${i}.locationId`);
+    if (seenLocationIds.has(locationId)) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        'Only one reorder rule is allowed per item and location',
+        [
+          {
+            field: `rules.${i}.locationId`,
+            message: 'Duplicate reorder rule for this location',
+          },
+        ],
+      );
+    }
+    seenLocationIds.add(locationId);
+
     const min = assertQuantity(rule.min, `rules.${i}.min`, { min: 0, max: 1_000_000 });
     const max = assertQuantity(rule.max, `rules.${i}.max`, { min: 0, max: 1_000_000 });
     const reorderLevel = assertQuantity(rule.reorderLevel, `rules.${i}.reorderLevel`, {
       min: 0,
       max: 1_000_000,
     });
+
     if (max < min) {
       throw new AppError(400, 'VALIDATION_ERROR', 'max must be greater than or equal to min', [
         { field: `rules.${i}.max`, message: 'Must be greater than or equal to min' },
       ]);
     }
-    dedupedMap.set(locationId, { locationId, min, max, reorderLevel });
-  }
-  const dedupedRules = [...dedupedMap.values()];
+    if (reorderLevel < min) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        'reorderLevel must be greater than or equal to min',
+        [
+          {
+            field: `rules.${i}.reorderLevel`,
+            message: 'Must be greater than or equal to min',
+          },
+        ],
+      );
+    }
+    if (reorderLevel > max) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        'reorderLevel must be less than or equal to max',
+        [
+          {
+            field: `rules.${i}.reorderLevel`,
+            message: 'Must be less than or equal to max',
+          },
+        ],
+      );
+    }
 
-  const locationIds = dedupedRules.map((r) => r.locationId);
+    validatedRules.push({ locationId, min, max, reorderLevel });
+  }
+
+  const locationIds = validatedRules.map((r) => r.locationId);
   const foundLocations = await repo.findLocationsByIds(locationIds);
-  if (foundLocations.length !== locationIds.length) {
-    throw new AppError(404, 'NOT_FOUND', 'One or more locations not found');
+  const locationById = new Map(foundLocations.map((l) => [l.id, l]));
+  for (let i = 0; i < validatedRules.length; i++) {
+    const loc = locationById.get(validatedRules[i]!.locationId);
+    if (!loc) {
+      throw new AppError(404, 'NOT_FOUND', 'One or more locations not found', [
+        { field: `rules.${i}.locationId`, message: 'Location does not exist' },
+      ]);
+    }
+    if (!loc.active) {
+      throw new AppError(409, 'INVALID_STATE', 'Reorder rules cannot target an inactive location', [
+        { field: `rules.${i}.locationId`, message: 'Location must be active' },
+      ]);
+    }
   }
 
-  const saved = await repo.replaceReorderRules(itemId, dedupedRules);
+  const saved = await repo.replaceReorderRules(itemId, validatedRules);
   await evaluateLowStockAlerts(
     prisma,
-    dedupedRules.map((r) => ({ itemId, locationId: r.locationId })),
+    validatedRules.map((r) => ({ itemId, locationId: r.locationId })),
   );
   const serialized = saved.map(serializeReorderRule);
 

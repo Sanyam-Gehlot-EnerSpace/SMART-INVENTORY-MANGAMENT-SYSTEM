@@ -386,4 +386,137 @@ describe('Items, lookup, cost stripping, and reorder rules', () => {
       .set('Idempotency-Key', crypto.randomUUID());
     expect(duplicateGen.status).toBe(409);
   });
+
+  it('validates money prices and reorder rules boundaries and persists exact values to PostgreSQL', async () => {
+    const cat = await prisma.category.findFirstOrThrow();
+    const brand = await prisma.brand.findFirstOrThrow();
+    const unit = await prisma.unit.findFirstOrThrow();
+    const suffix = Date.now();
+
+    // Invalid money values
+    for (const badPrice of ['-1', '12.345', '1e3', '100000000.00', 'abc', '']) {
+      const badRes = await request(app)
+        .post('/api/v1/items')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          sku: `BAD-PRC-${suffix}`,
+          name: 'Bad Price Item',
+          categoryId: cat.id,
+          unitId: unit.id,
+          costPrice: badPrice,
+        });
+      expect(badRes.status).toBe(400);
+    }
+
+    // Unknown field rejected
+    const unknownRes = await request(app)
+      .post('/api/v1/items')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        sku: `UNK-${suffix}`,
+        name: 'Unknown Field Item',
+        categoryId: cat.id,
+        unitId: unit.id,
+        extraProp: 'nope',
+      });
+    expect(unknownRes.status).toBe(400);
+
+    // Valid boundary item: 0 costPrice allowed, 99999999.99 upper bound allowed, selling < cost allowed without blocking
+    const createdItem = await request(app)
+      .post('/api/v1/items')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        sku: `BND-SKU-${suffix}`,
+        name: `Boundary Item ${suffix}`,
+        barcode: `899000${String(suffix).slice(-6)}`,
+        categoryId: cat.id,
+        brandId: brand.id,
+        unitId: unit.id,
+        imageUrl: 'https://example.com/item.jpg',
+        costPrice: '99999999.99',
+        sellingPrice: '0',
+      });
+    expect(createdItem.status).toBe(201);
+    const itemId = createdItem.body.data.id as string;
+    createdItemIds.push(itemId);
+    expect(createdItem.body.data.costPrice).toBe('99999999.99');
+    expect(createdItem.body.data.sellingPrice).toBe('0.00');
+
+    const dbItem = await prisma.item.findUniqueOrThrow({ where: { id: itemId } });
+    expect(dbItem.costPrice?.toString()).toBe('99999999.99');
+    expect(Number(dbItem.sellingPrice)).toBe(0);
+
+    // Reorder rules: enforce min <= reorderLevel <= max, <= 1,000,000, max 3 decimals, single rule per item+location, active location
+    const reorderBelowMin = await request(app)
+      .put(`/api/v1/items/${itemId}/reorder-rules`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ rules: [{ locationId: mainWarehouseId, min: 10, reorderLevel: 9, max: 50 }] });
+    expect(reorderBelowMin.status).toBe(400);
+
+    const reorderAboveMax = await request(app)
+      .put(`/api/v1/items/${itemId}/reorder-rules`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ rules: [{ locationId: mainWarehouseId, min: 10, reorderLevel: 51, max: 50 }] });
+    expect(reorderAboveMax.status).toBe(400);
+
+    const tooManyDecimals = await request(app)
+      .put(`/api/v1/items/${itemId}/reorder-rules`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ rules: [{ locationId: mainWarehouseId, min: 1.1234, reorderLevel: 5, max: 10 }] });
+    expect(tooManyDecimals.status).toBe(400);
+
+    const overMaxBound = await request(app)
+      .put(`/api/v1/items/${itemId}/reorder-rules`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ rules: [{ locationId: mainWarehouseId, min: 0, reorderLevel: 10, max: 1_000_000.001 }] });
+    expect(overMaxBound.status).toBe(400);
+
+    const dupLocation = await request(app)
+      .put(`/api/v1/items/${itemId}/reorder-rules`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        rules: [
+          { locationId: mainWarehouseId, min: 0, reorderLevel: 5, max: 10 },
+          { locationId: mainWarehouseId, min: 1, reorderLevel: 6, max: 12 },
+        ],
+      });
+    expect(dupLocation.status).toBe(400);
+
+    // Inactive location rejected
+    const inactiveLoc = await prisma.location.create({
+      data: {
+        name: `Inactive Test ${suffix}`,
+        code: `INA-${String(suffix).slice(-6)}`,
+        type: 'WAREHOUSE',
+        active: false,
+      },
+    });
+    const inactiveRule = await request(app)
+      .put(`/api/v1/items/${itemId}/reorder-rules`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ rules: [{ locationId: inactiveLoc.id, min: 0, reorderLevel: 5, max: 10 }] });
+    expect(inactiveRule.status).toBe(409);
+    await prisma.location.delete({ where: { id: inactiveLoc.id } });
+
+    // Valid boundary rule persisted cleanly in PostgreSQL
+    const validRule = await request(app)
+      .put(`/api/v1/items/${itemId}/reorder-rules`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        rules: [
+          { locationId: mainWarehouseId, min: 0, reorderLevel: 0.125, max: 1_000_000 },
+        ],
+      });
+    expect(validRule.status).toBe(200);
+    expect(validRule.body.data).toEqual([
+      { locationId: mainWarehouseId, min: 0, reorderLevel: 0.125, max: 1_000_000 },
+    ]);
+
+    const dbRule = await prisma.reorderRule.findUniqueOrThrow({
+      where: { itemId_locationId: { itemId, locationId: mainWarehouseId } },
+    });
+    expect(Number(dbRule.min)).toBe(0);
+    expect(Number(dbRule.reorderLevel)).toBe(0.125);
+    expect(Number(dbRule.max)).toBe(1_000_000);
+  });
 });

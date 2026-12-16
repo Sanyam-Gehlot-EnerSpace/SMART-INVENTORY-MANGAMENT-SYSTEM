@@ -1,7 +1,7 @@
 import { Router, type Request } from 'express';
 import { parsePagination } from '../../lib/paginate.js';
 import { sendData, sendList } from '../../lib/respond.js';
-import { assertOptionalString, assertUuid } from '../../lib/validators.js';
+import { assertNoUnknownKeys, assertOptionalString, assertUuid } from '../../lib/validators.js';
 import { authenticate } from '../../middleware/auth.js';
 import { idempotency } from '../../middleware/idempotency.js';
 import { requireAdmin, requirePermission } from '../../middleware/permission.js';
@@ -56,6 +56,17 @@ router.get('/', async (req, res, next) => {
 
 router.post('/', requirePermission('editItems'), async (req, res, next) => {
   try {
+    assertNoUnknownKeys(req.body, [
+      'sku',
+      'name',
+      'barcode',
+      'categoryId',
+      'brandId',
+      'unitId',
+      'imageUrl',
+      'costPrice',
+      'sellingPrice',
+    ]);
     const body = req.body as {
       sku: string;
       name: string;
@@ -131,6 +142,18 @@ router.get('/:id', async (req, res, next) => {
 
 router.patch('/:id', requirePermission('editItems'), async (req, res, next) => {
   try {
+    assertNoUnknownKeys(req.body, [
+      'sku',
+      'name',
+      'barcode',
+      'categoryId',
+      'brandId',
+      'unitId',
+      'imageUrl',
+      'costPrice',
+      'sellingPrice',
+      'archived',
+    ]);
     const body = req.body as {
       sku?: string;
       name?: string;
@@ -157,6 +180,7 @@ router.patch('/:id', requirePermission('editItems'), async (req, res, next) => {
 
 router.put('/:id/reorder-rules', requireAdmin, async (req, res, next) => {
   try {
+    assertNoUnknownKeys(req.body, ['rules']);
     const body = req.body as {
       rules: Array<{ locationId: string; min: number; max: number; reorderLevel: number }>;
     };

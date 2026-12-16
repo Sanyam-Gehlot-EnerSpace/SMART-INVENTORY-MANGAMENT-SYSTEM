@@ -265,6 +265,42 @@ export function assertQuantity(
   return Math.round(scaled) / 1000;
 }
 
+const MONEY_STRING_REGEX = /^(0|[1-9]\d*)(\.\d{1,2})?$/;
+export const MAX_MONEY_VALUE = 99_999_999.99;
+
+export function assertMoneyString(
+  value: unknown,
+  field: string,
+): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== 'string') {
+    throw new AppError(400, 'VALIDATION_ERROR', `${field} must be a numeric string`, [
+      { field, message: 'Must be a numeric string (e.g. 1250.50)' },
+    ]);
+  }
+  const trimmed = value.trim();
+  if (!MONEY_STRING_REGEX.test(trimmed)) {
+    throw new AppError(400, 'VALIDATION_ERROR', `Invalid ${field} format`, [
+      {
+        field,
+        message: 'Must be a non-negative decimal string (>= 0, max 2 decimals)',
+      },
+    ]);
+  }
+  const numeric = Number(trimmed);
+  if (!Number.isFinite(numeric) || numeric > MAX_MONEY_VALUE) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      `${field} exceeds maximum allowed price (99999999.99)`,
+      [{ field, message: 'Must not exceed 99999999.99' }],
+    );
+  }
+  return numeric.toFixed(2);
+}
+
 export function assertHttpUrl(value: unknown, field: string): string | undefined {
   const trimmed = assertOptionalString(value, field, { maxLength: 500 });
   if (trimmed === undefined) {
