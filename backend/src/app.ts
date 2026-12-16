@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cookieParser from 'cookie-parser';
@@ -13,6 +14,7 @@ import { logger } from './lib/logger.js';
 import { sendData } from './lib/respond.js';
 import { openApiBearerAuthHandler } from './middleware/auth.js';
 import { errorHandler } from './middleware/error.js';
+import { PostgresRateLimitStore } from './middleware/rate-limit-store.js';
 import {
   createAuthRateLimiter,
   createAuthRouter,
@@ -39,9 +41,13 @@ import { router as usersRouter } from './modules/users/routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const openApiSpecPath = path.resolve(__dirname, '../../docs/api/openapi.yaml');
+const localOpenApiPath = path.resolve(__dirname, '../openapi.yaml');
+const monorepoOpenApiPath = path.resolve(__dirname, '../../docs/api/openapi.yaml');
+const openApiSpecPath = fs.existsSync(localOpenApiPath)
+  ? localOpenApiPath
+  : monorepoOpenApiPath;
 
-export const MAX_JSON_BODY_SIZE = '256kb';
+export const MAX_JSON_BODY_SIZE = '2mb';
 
 export interface CreateAppOptions {
   authRateLimitMax?: number;
@@ -66,13 +72,24 @@ function createRateLimitHandler(message = 'Too many requests, please try again l
 
 export function createApp(options: CreateAppOptions = {}): express.Express {
   const app = express();
+  app.set('trust proxy', 1);
 
   const allowedOrigins = env.corsOrigin
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);
 
-  app.use(helmet());
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      contentSecurityPolicy: {
+        directives: {
+          ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+          'img-src': ["'self'", 'data:', 'blob:', 'https:', 'http:'],
+        },
+      },
+    }),
+  );
   app.use(
     cors({
       origin: allowedOrigins.length <= 1 ? (allowedOrigins[0] ?? env.corsOrigin) : allowedOrigins,
@@ -128,12 +145,14 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
     authRateLimitWindowMs: options.authRateLimitWindowMs,
   };
 
-  // General API rate limit across /api/v1 (excluding health probe).
+  // General API rate limit across /api/v1 (excluding health probe) backed by PostgreSQL.
   const apiLimiter = rateLimit({
     windowMs: options.apiRateLimitWindowMs ?? 60 * 1000,
     limit: options.apiRateLimitMax ?? (env.nodeEnv === 'test' ? 5000 : 300),
     standardHeaders: 'draft-7',
     legacyHeaders: false,
+    store: new PostgresRateLimitStore('api'),
+    validate: { singleCount: false },
     skip: (req) => req.path === '/health',
     handler: createRateLimitHandler(),
   });
@@ -144,6 +163,8 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
     limit: options.uploadRateLimitMax ?? (env.nodeEnv === 'test' ? 1000 : 30),
     standardHeaders: 'draft-7',
     legacyHeaders: false,
+    store: new PostgresRateLimitStore('upload'),
+    validate: { singleCount: false },
     handler: createRateLimitHandler('Too many uploads, please try again later'),
   });
   app.use('/api/v1/uploads', uploadLimiter);

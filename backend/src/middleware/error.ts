@@ -80,7 +80,7 @@ export function errorHandler(
   if (err instanceof multer.MulterError) {
     const message =
       err.code === 'LIMIT_FILE_SIZE'
-        ? 'Uploaded file exceeds the 5 MB size limit'
+        ? 'Uploaded file exceeds the 4 MB size limit'
         : 'Invalid file upload';
     res.status(400).json({
       error: {

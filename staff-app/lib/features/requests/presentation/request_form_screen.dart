@@ -243,9 +243,18 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
   }
 
   Future<void> _attachPhoto({required bool fromCamera}) async {
-    final path = await ref
-        .read(photoPickerServiceProvider)
-        .pickImagePath(fromCamera: fromCamera);
+    String? path;
+    try {
+      path = await ref
+          .read(photoPickerServiceProvider)
+          .pickImagePath(fromCamera: fromCamera);
+    } on FormatException catch (e) {
+      if (mounted) setState(() => _errorMessage = e.message);
+      return;
+    } catch (_) {
+      if (mounted) setState(() => _errorMessage = 'Unable to pick image.');
+      return;
+    }
     if (path == null || path.isEmpty) return;
 
     setState(() {

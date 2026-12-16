@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum Role {
@@ -474,4 +475,13 @@ model Setting {
   updatedAt             DateTime @updatedAt @map("updated_at")
 
   @@map("settings")
+}
+
+model RateLimitBucket {
+  key     String   @id
+  hits    Int      @default(0)
+  resetAt DateTime @map("reset_at")
+
+  @@index([resetAt])
+  @@map("rate_limit_buckets")
 }

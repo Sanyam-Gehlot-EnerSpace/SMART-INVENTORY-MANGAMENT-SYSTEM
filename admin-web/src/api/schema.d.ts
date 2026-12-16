@@ -715,8 +715,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Upload photo (jpg/png, max 5 MB)
-         * @description Returns an absolute URL built from PUBLIC_URL with a random filename; image GETs require no auth token.
+         * Upload photo (jpg/png, max 4 MB)
+         * @description Returns an absolute URL (Vercel Blob in production or PUBLIC_URL/uploads locally); image GETs require no auth token.
          */
         post: operations["uploadFile"];
         delete?: never;

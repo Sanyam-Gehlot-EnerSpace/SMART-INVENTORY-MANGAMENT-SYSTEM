@@ -1,0 +1,3618 @@
+openapi: 3.0.3
+info:
+  title: Smart Inventory Management System API
+  version: 1.0.0
+  description: |
+    Phase 1 shared API contract for backend, admin-web, and staff-app.
+    All JSON properties use camelCase, UUID IDs, ISO 8601 UTC timestamps,
+    numbers for quantities (max 3 decimals), and strings for money.
+servers:
+  - url: /api/v1
+    description: Relative API v1 base path
+  - url: http://localhost:4000/api/v1
+    description: Local backend server
+  - url: http://localhost:4010
+    description: Prism mock server
+
+tags:
+  - name: Health
+  - name: Auth
+  - name: Users
+  - name: MasterData
+  - name: Items
+  - name: Stock
+  - name: Uploads
+  - name: Requests
+  - name: Transfers
+  - name: Tasks
+  - name: Notifications
+  - name: Dashboard
+  - name: Reports
+  - name: Settings
+
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      operationId: getHealth
+      security: []
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [status]
+                    properties:
+                      status:
+                        type: string
+                        enum: [ok]
+                        example: ok
+              example:
+                data:
+                  status: ok
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate with email or phone and password
+      operationId: login
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/XClientHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identifier, password]
+              properties:
+                identifier:
+                  type: string
+                  example: admin@smartinventory.local
+                password:
+                  type: string
+                  format: password
+                  example: Admin@1234
+      responses:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      accessToken:
+                        type: string
+                        example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.mock.token
+                      refreshToken:
+                        type: string
+                        description: Present when X-Client is mobile
+                        example: rt_9c4b1e72f03a4b88a123456789abcdef
+                      user:
+                        $ref: "#/components/schemas/User"
+                      requiresTwoFactor:
+                        type: boolean
+                        example: false
+                      challengeToken:
+                        type: string
+                        description: Present when requiresTwoFactor is true
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "423":
+          $ref: "#/components/responses/AccountLockedError"
+        "429":
+          $ref: "#/components/responses/RateLimitedError"
+
+  /auth/login/2fa:
+    post:
+      tags: [Auth]
+      summary: Complete two-factor login with TOTP or backup code
+      operationId: verifyTwoFactorLogin
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/XClientHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challengeToken, code]
+              additionalProperties: false
+              properties:
+                challengeToken:
+                  type: string
+                code:
+                  type: string
+                  minLength: 6
+                  maxLength: 32
+                  example: "123456"
+      responses:
+        "200":
+          description: Authenticated user and tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [accessToken, user]
+                    properties:
+                      accessToken:
+                        type: string
+                      refreshToken:
+                        type: string
+                      user:
+                        $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "423":
+          $ref: "#/components/responses/AccountLockedError"
+        "429":
+          $ref: "#/components/responses/RateLimitedError"
+
+  /auth/2fa/setup:
+    post:
+      tags: [Auth]
+      summary: Begin two-factor authenticator setup
+      operationId: setupTwoFactor
+      responses:
+        "200":
+          description: Pending TOTP secret and otpauth URI
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [secret, otpauthUri]
+                    properties:
+                      secret:
+                        type: string
+                      otpauthUri:
+                        type: string
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /auth/2fa/enable:
+    post:
+      tags: [Auth]
+      summary: Verify authenticator code and enable 2FA
+      operationId: enableTwoFactor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              additionalProperties: false
+              properties:
+                code:
+                  type: string
+                  minLength: 6
+                  maxLength: 12
+                  example: "123456"
+      responses:
+        "200":
+          description: Two-factor enabled with single-use backup codes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [enabled, backupCodes]
+                    properties:
+                      enabled:
+                        type: boolean
+                      backupCodes:
+                        type: array
+                        items:
+                          type: string
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /auth/2fa/disable:
+    post:
+      tags: [Auth]
+      summary: Disable two-factor authentication
+      operationId: disableTwoFactor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, code]
+              additionalProperties: false
+              properties:
+                password:
+                  type: string
+                  format: password
+                code:
+                  type: string
+                  minLength: 6
+                  maxLength: 32
+      responses:
+        "204":
+          description: Two-factor disabled
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh access token
+      description: Web sends no body (httpOnly cookie). Mobile sends {refreshToken}. Works even when mustChangePassword is true.
+      operationId: refreshToken
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/XClientHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken:
+                  type: string
+                  example: rt_9c4b1e72f03a4b88a123456789abcdef
+      responses:
+        "200":
+          description: Tokens refreshed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [accessToken]
+                    properties:
+                      accessToken:
+                        type: string
+                        example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.mock.refreshed
+                      refreshToken:
+                        type: string
+                        example: rt_new_8b2c4e12a09c41f79876543210fedcba
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke refresh token and log out
+      description: Web sends no body (httpOnly cookie). Mobile sends {refreshToken}. Works even when mustChangePassword is true.
+      operationId: logout
+      parameters:
+        - $ref: "#/components/parameters/XClientHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken:
+                  type: string
+                  example: rt_9c4b1e72f03a4b88a123456789abcdef
+      responses:
+        "204":
+          description: Logged out
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Get current authenticated user
+      operationId: getMe
+      responses:
+        "200":
+          description: Current user profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /auth/me/preferences:
+    patch:
+      tags: [Auth]
+      summary: Update current authenticated user preferences
+      operationId: updateMyPreferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePreferencesInput"
+      responses:
+        "200":
+          description: Updated user profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /auth/change-password:
+    post:
+      tags: [Auth]
+      summary: Change current user password
+      description: When mustChangePassword is true, only /auth/me, /auth/change-password, /auth/refresh, and /auth/logout are permitted.
+      operationId: changePassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword:
+                  type: string
+                  format: password
+                  example: Temp@1234
+                newPassword:
+                  type: string
+                  format: password
+                  minLength: 8
+                  maxLength: 64
+                  pattern: "^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9]).{8,64}$"
+                  example: StrongPass@2026
+      responses:
+        "204":
+          description: Password changed
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /users:
+    get:
+      tags: [Users]
+      summary: List users (admin only)
+      operationId: listUsers
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/QueryParam"
+      responses:
+        "200":
+          description: Paginated list of users
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/User"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+    post:
+      tags: [Users]
+      summary: Create a user (admin only)
+      operationId: createUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserInput"
+      responses:
+        "201":
+          description: User created with temporary password
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: "#/components/schemas/User"
+                      - type: object
+                        required: [tempPassword]
+                        properties:
+                          tempPassword:
+                            type: string
+                            example: Tmp#8294xQ
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /users/{id}:
+    get:
+      tags: [Users]
+      summary: Get user by ID (admin only)
+      operationId: getUser
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+      responses:
+        "200":
+          description: User details
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/User"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+    patch:
+      tags: [Users]
+      summary: Update user fields, status, permissions, or locations (admin only)
+      operationId: updateUser
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserInput"
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /users/{id}/reset-password:
+    post:
+      tags: [Users]
+      summary: Reset user password to a temporary password (admin only)
+      operationId: resetUserPassword
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+      responses:
+        "200":
+          description: Temporary password generated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [tempPassword]
+                    properties:
+                      tempPassword:
+                        type: string
+                        example: Rst#4912mP
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /users/{id}/force-logout:
+    post:
+      tags: [Users]
+      summary: Revoke all sessions for a user (admin only)
+      operationId: forceLogoutUser
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+      responses:
+        "204":
+          description: User sessions revoked
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /locations:
+    get:
+      tags: [MasterData]
+      summary: List locations
+      description: Returns assigned locations for staff, or all active locations when purpose=destination is passed.
+      operationId: listLocations
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/QueryParam"
+        - name: purpose
+          in: query
+          required: false
+          description: Pass purpose=destination to list all active locations for transfer destination selection.
+          schema:
+            type: string
+            enum: [destination]
+      responses:
+        "200":
+          description: List of locations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Location"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+    post:
+      tags: [MasterData]
+      summary: Create location (admin only)
+      operationId: createLocation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LocationInput"
+      responses:
+        "201":
+          description: Location created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Location"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /locations/{id}:
+    patch:
+      tags: [MasterData]
+      summary: Update location (admin only)
+      operationId: updateLocation
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LocationPatchInput"
+      responses:
+        "200":
+          description: Location updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Location"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /locations/{id}/bins:
+    get:
+      tags: [MasterData]
+      summary: List bins in a location
+      operationId: listBins
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/QueryParam"
+      responses:
+        "200":
+          description: List of bins
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Bin"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+    post:
+      tags: [MasterData]
+      summary: Create bin in a location (admin only)
+      operationId: createBin
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  minLength: 1
+                  maxLength: 24
+                  example: A-01-02
+      responses:
+        "201":
+          description: Bin created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Bin"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /locations/{id}/bins/{binId}:
+    patch:
+      tags: [MasterData]
+      summary: Update bin in a location (admin only)
+      operationId: updateBin
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+        - name: binId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  example: A-01-03
+      responses:
+        "200":
+          description: Bin updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Bin"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /categories:
+    get:
+      tags: [MasterData]
+      summary: List categories
+      operationId: listCategories
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/QueryParam"
+      responses:
+        "200":
+          description: List of categories
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Category"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+    post:
+      tags: [MasterData]
+      summary: Create category (admin only)
+      operationId: createCategory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  example: Electronics
+                parentId:
+                  type: string
+                  format: uuid
+      responses:
+        "201":
+          description: Category created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Category"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /categories/{id}:
+    patch:
+      tags: [MasterData]
+      summary: Update category (admin only)
+      operationId: updateCategory
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  example: Consumer Electronics
+                parentId:
+                  type: string
+                  format: uuid
+                  nullable: true
+      responses:
+        "200":
+          description: Category updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Category"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /brands:
+    get:
+      tags: [MasterData]
+      summary: List brands
+      operationId: listBrands
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/QueryParam"
+      responses:
+        "200":
+          description: List of brands
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Brand"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+    post:
+      tags: [MasterData]
+      summary: Create brand (admin only)
+      operationId: createBrand
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  example: Bosch
+      responses:
+        "201":
+          description: Brand created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Brand"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /brands/{id}:
+    patch:
+      tags: [MasterData]
+      summary: Update brand (admin only)
+      operationId: updateBrand
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  example: Bosch Pro
+      responses:
+        "200":
+          description: Brand updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Brand"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /units:
+    get:
+      tags: [MasterData]
+      summary: List units of measure
+      operationId: listUnits
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/QueryParam"
+      responses:
+        "200":
+          description: List of units
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Unit"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+    post:
+      tags: [MasterData]
+      summary: Create unit (admin only)
+      operationId: createUnit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, symbol]
+              properties:
+                name:
+                  type: string
+                  example: Piece
+                symbol:
+                  type: string
+                  example: pcs
+      responses:
+        "201":
+          description: Unit created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Unit"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /units/{id}:
+    patch:
+      tags: [MasterData]
+      summary: Update unit (admin only)
+      operationId: updateUnit
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  example: Box
+                symbol:
+                  type: string
+                  example: box
+      responses:
+        "200":
+          description: Unit updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Unit"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /items:
+    get:
+      tags: [Items]
+      summary: List items
+      operationId: listItems
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/QueryParam"
+        - name: categoryId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: archived
+          in: query
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Paginated items
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Item"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+    post:
+      tags: [Items]
+      summary: Create item (admin or editItems permission)
+      operationId: createItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateItemInput"
+      responses:
+        "201":
+          description: Item created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /items/import/preview:
+    post:
+      tags: [Items]
+      summary: Preview and validate bulk CSV item import (admin only)
+      operationId: previewItemsImport
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CsvImportInput"
+      responses:
+        "200":
+          description: Parsed rows and row-level validation errors
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/CsvImportPreviewResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /items/import:
+    post:
+      tags: [Items]
+      summary: Commit bulk CSV item import atomically (admin only)
+      operationId: commitItemsImport
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CsvImportInput"
+      responses:
+        "201":
+          description: Items imported
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/CsvImportCommitResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /items/lookup:
+    get:
+      tags: [Items]
+      summary: Lookup item by barcode or SKU
+      operationId: lookupItem
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+            example: "8901234567890"
+      responses:
+        "200":
+          description: Item with stock levels across allowed locations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: "#/components/schemas/Item"
+                      - type: object
+                        required: [stock]
+                        properties:
+                          stock:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/StockLevel"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /items/{id}:
+    get:
+      tags: [Items]
+      summary: Get item by ID
+      operationId: getItem
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+      responses:
+        "200":
+          description: Item details
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Item"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+    patch:
+      tags: [Items]
+      summary: Update or archive item (admin or editItems permission)
+      operationId: updateItem
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateItemInput"
+      responses:
+        "200":
+          description: Updated item
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Item"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /items/{id}/reorder-rules:
+    put:
+      tags: [Items]
+      summary: Replace reorder rules for an item (admin only)
+      operationId: setItemReorderRules
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rules]
+              additionalProperties: false
+              properties:
+                rules:
+                  type: array
+                  maxItems: 100
+                  items:
+                    $ref: "#/components/schemas/ReorderRule"
+      responses:
+        "200":
+          description: Reorder rules updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ReorderRule"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /items/{id}/barcode:
+    post:
+      tags: [Items]
+      summary: Generate and assign a barcode to an item missing one
+      operationId: generateItemBarcode
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      responses:
+        "200":
+          description: Item with assigned barcode
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Item"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /stock:
+    get:
+      tags: [Stock]
+      summary: Get stock levels
+      operationId: listStock
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/QueryParam"
+        - name: locationId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: itemId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: categoryId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: health
+          in: query
+          schema:
+            $ref: "#/components/schemas/StockHealth"
+      responses:
+        "200":
+          description: Stock levels
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/StockLevel"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+
+  /stock/movements:
+    get:
+      tags: [Stock]
+      summary: List stock movements (admin sees all; staff sees own)
+      operationId: listMovements
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/QueryParam"
+        - name: itemId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: locationId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: type
+          in: query
+          schema:
+            $ref: "#/components/schemas/MovementType"
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Paginated stock movements
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Movement"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+
+  /stock/opening:
+    post:
+      tags: [Stock]
+      summary: Post opening stock (admin only)
+      operationId: postOpeningStock
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [locationId, lines]
+              properties:
+                locationId:
+                  type: string
+                  format: uuid
+                lines:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: "#/components/schemas/Line"
+      responses:
+        "201":
+          description: Opening movements created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Movement"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /stock/in:
+    post:
+      tags: [Stock]
+      summary: Receive stock into a location (staff receipt notifies admin)
+      operationId: postStockIn
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [locationId, lines]
+              properties:
+                locationId:
+                  type: string
+                  format: uuid
+                lines:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: "#/components/schemas/Line"
+                note:
+                  type: string
+                  example: Supplier delivery batch 42
+      responses:
+        "201":
+          description: Stock-in movements created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Movement"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /stock/out:
+    post:
+      tags: [Stock]
+      summary: Issue stock out of a location
+      operationId: postStockOut
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [locationId, lines, purpose]
+              properties:
+                locationId:
+                  type: string
+                  format: uuid
+                lines:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: "#/components/schemas/Line"
+                purpose:
+                  type: string
+                  enum: [SALE, INTERNAL, SAMPLE, OTHER]
+                  example: SALE
+                reasonCode:
+                  type: string
+                  example: CUSTOMER_ORDER
+                note:
+                  type: string
+                  example: Dispatched to counter 3
+      responses:
+        "201":
+          description: Stock-out movements created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Movement"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /stock/adjustments:
+    post:
+      tags: [Stock]
+      summary: Post direct stock adjustment (admin, or staff with approveSmallAdjustments within approvalLimitQty)
+      operationId: postStockAdjustment
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [locationId, itemId, qtyDelta, reasonCode]
+              properties:
+                locationId:
+                  type: string
+                  format: uuid
+                itemId:
+                  type: string
+                  format: uuid
+                binId:
+                  type: string
+                  format: uuid
+                qtyDelta:
+                  type: number
+                  example: -2
+                reasonCode:
+                  type: string
+                  example: CYCLE_COUNT_VARIANCE
+                note:
+                  type: string
+                  example: Recounted shelf B2
+      responses:
+        "201":
+          description: Adjustment movement created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Movement"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /stock/bin-moves:
+    post:
+      tags: [Stock]
+      summary: Move stock between bins within the same location
+      operationId: postBinMove
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [locationId, itemId, fromBinId, toBinId, qty]
+              properties:
+                locationId:
+                  type: string
+                  format: uuid
+                itemId:
+                  type: string
+                  format: uuid
+                fromBinId:
+                  type: string
+                  format: uuid
+                toBinId:
+                  type: string
+                  format: uuid
+                qty:
+                  type: number
+                  minimum: 0.001
+                  example: 10
+      responses:
+        "201":
+          description: Bin move movements created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Movement"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /stock/movements/{id}/reverse:
+    post:
+      tags: [Stock]
+      summary: Reverse a posted movement (admin only)
+      operationId: reverseMovement
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note:
+                  type: string
+                  example: Wrong SKU scanned during receipt
+      responses:
+        "201":
+          description: Reversal movement created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Movement"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /uploads:
+    post:
+      tags: [Uploads]
+      summary: Upload photo (jpg/png, max 4 MB)
+      description: Returns an absolute URL (Vercel Blob in production or PUBLIC_URL/uploads locally); image GETs require no auth token.
+      operationId: uploadFile
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: File uploaded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [url]
+                    properties:
+                      url:
+                        type: string
+                        example: https://api.smartinventory.local/uploads/550e8400-e29b-41d4-a716-446655440000.jpg
+        "400":
+          $ref: "#/components/responses/ValidationError"
+
+  /requests:
+    get:
+      tags: [Requests]
+      summary: List requests (admin sees all; staff sees own)
+      operationId: listRequests
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/QueryParam"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/RequestStatus"
+        - name: type
+          in: query
+          schema:
+            $ref: "#/components/schemas/RequestType"
+      responses:
+        "200":
+          description: Paginated requests
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Request"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+    post:
+      tags: [Requests]
+      summary: Create request (staff)
+      operationId: createRequest
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestInput"
+      responses:
+        "201":
+          description: Request created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Request"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /requests/{id}:
+    get:
+      tags: [Requests]
+      summary: Get request by ID
+      operationId: getRequest
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+      responses:
+        "200":
+          description: Request details
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Request"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+    put:
+      tags: [Requests]
+      summary: Resubmit a SENT_BACK request (staff owner only)
+      description: Resubmits as PENDING; for DAMAGE/EXPIRED, replaces the held damaged quantity.
+      operationId: resubmitRequest
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestInput"
+      responses:
+        "200":
+          description: Request resubmitted as PENDING
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Request"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /requests/{id}/cancel:
+    post:
+      tags: [Requests]
+      summary: Cancel own request (staff owner only)
+      description: Cancels a request; for DAMAGE/EXPIRED, releases held damaged quantity back to available.
+      operationId: cancelRequest
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      responses:
+        "200":
+          description: Request cancelled
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Request"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /requests/{id}/decision:
+    post:
+      tags: [Requests]
+      summary: Decide on a request (admin only, no self-approval)
+      description: For NEW_ITEM, admin creates the item via POST /items first, then approves the request.
+      operationId: decideRequest
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision:
+                  type: string
+                  enum: [APPROVE, REJECT, SEND_BACK]
+                  example: APPROVE
+                qtyDelta:
+                  type: number
+                  example: -2
+                comment:
+                  type: string
+                  example: Approved based on attached photo
+      responses:
+        "200":
+          description: Request updated with decision
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Request"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+        "422":
+          $ref: "#/components/responses/UnprocessableError"
+
+  /transfers:
+    get:
+      tags: [Transfers]
+      summary: List transfers
+      operationId: listTransfers
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/QueryParam"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/TransferStatus"
+        - name: direction
+          in: query
+          schema:
+            type: string
+            enum: [in, out]
+        - name: locationId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Paginated transfers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Transfer"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+    post:
+      tags: [Transfers]
+      summary: Create transfer (admin or createTransfers permission)
+      description: Sender must be assigned to source location; receiver to destination. PENDING_APPROVAL transfers reserve source stock.
+      operationId: createTransfer
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fromLocationId, toLocationId, lines]
+              properties:
+                fromLocationId:
+                  type: string
+                  format: uuid
+                toLocationId:
+                  type: string
+                  format: uuid
+                lines:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [itemId, qty]
+                    properties:
+                      itemId:
+                        type: string
+                        format: uuid
+                      qty:
+                        type: number
+                        minimum: 0.001
+                        example: 15
+      responses:
+        "201":
+          description: Transfer created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Transfer"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /transfers/{id}:
+    get:
+      tags: [Transfers]
+      summary: Get transfer by ID
+      operationId: getTransfer
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+      responses:
+        "200":
+          description: Transfer details
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Transfer"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /transfers/{id}/decision:
+    post:
+      tags: [Transfers]
+      summary: Approve or reject a PENDING_APPROVAL transfer (admin only)
+      description: Approve moves reserved source stock to in-transit; reject releases reserved stock.
+      operationId: decideTransfer
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision:
+                  type: string
+                  enum: [APPROVE, REJECT]
+                  example: APPROVE
+                comment:
+                  type: string
+                  example: Approved for store replenishment
+      responses:
+        "200":
+          description: Transfer decision applied
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Transfer"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /transfers/{id}/receive:
+    post:
+      tags: [Transfers]
+      summary: Receive an IN_TRANSIT transfer at destination
+      operationId: receiveTransfer
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lines]
+              properties:
+                lines:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [itemId, receivedQty]
+                    properties:
+                      itemId:
+                        type: string
+                        format: uuid
+                      receivedQty:
+                        type: number
+                        minimum: 0
+                        example: 14
+      responses:
+        "200":
+          description: Transfer received (RECEIVED or MISMATCH)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Transfer"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /transfers/{id}/resolve:
+    post:
+      tags: [Transfers]
+      summary: Resolve a MISMATCH transfer (admin only)
+      description: ACCEPT closes as RECEIVED and records difference as loss/gain; ADJUST_SOURCE returns difference to source and closes as RECEIVED.
+      operationId: resolveTransfer
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, note]
+              properties:
+                action:
+                  type: string
+                  enum: [ACCEPT, ADJUST_SOURCE]
+                  example: ADJUST_SOURCE
+                note:
+                  type: string
+                  example: 1 unit damaged in transit, adjusted source
+      responses:
+        "200":
+          description: Transfer mismatch resolved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Transfer"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /tasks/my:
+    get:
+      tags: [Tasks]
+      summary: Get tasks assigned to current staff member
+      operationId: getMyTasks
+      responses:
+        "200":
+          description: List of pending staff tasks
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Task"
+
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: List notifications for current user
+      operationId: listNotifications
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: unread
+          in: query
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Paginated notifications
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Notification"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+
+  /notifications/{id}/read:
+    post:
+      tags: [Notifications]
+      summary: Mark notification as read
+      operationId: markNotificationRead
+      parameters:
+        - $ref: "#/components/parameters/IdPathParam"
+      responses:
+        "200":
+          description: Notification marked read
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Notification"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /dashboard/summary:
+    get:
+      tags: [Dashboard]
+      summary: Get dashboard KPI summary (admin only)
+      operationId: getDashboardSummary
+      parameters:
+        - name: locationId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/DashboardSummary"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /reports/stock.csv:
+    get:
+      tags: [Reports]
+      summary: Export stock report as CSV (admin or exportData permission)
+      operationId: exportStockCsv
+      parameters:
+        - name: locationId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: CSV file
+          content:
+            text/csv:
+              schema:
+                type: string
+                example: |
+                  sku,itemName,location,onHand,reserved,available,damaged,health
+                  SKU-001,Cordless Drill,Main Warehouse,25,2,23,0,HEALTHY
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /reports/movements.csv:
+    get:
+      tags: [Reports]
+      summary: Export movements report as CSV (admin or exportData permission)
+      operationId: exportMovementsCsv
+      parameters:
+        - name: locationId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: CSV file
+          content:
+            text/csv:
+              schema:
+                type: string
+                example: |
+                  id,type,sku,location,qty,userName,createdAt
+                  2f1a8d10-0001-4000-8000-000000000001,STOCK_IN,SKU-001,Main Warehouse,10,Pranjal Shah,2026-12-14T10:00:00.000Z
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /reports/low-stock.csv:
+    get:
+      tags: [Reports]
+      summary: Export low-stock report as CSV (admin or exportData permission)
+      operationId: exportLowStockCsv
+      parameters:
+        - name: locationId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: CSV file
+          content:
+            text/csv:
+              schema:
+                type: string
+                example: |
+                  sku,itemName,location,available,reorderLevel,health
+                  SKU-002,Safety Helmet,Store A,3,10,LOW
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /settings:
+    get:
+      tags: [Settings]
+      summary: Get system settings
+      operationId: getSettings
+      responses:
+        "200":
+          description: Current system settings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Settings"
+    put:
+      tags: [Settings]
+      summary: Update system settings (admin only)
+      operationId: updateSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Settings"
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Settings"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    IdPathParam:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        example: 11111111-1111-4111-8111-111111111111
+    PageParam:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    LimitParam:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    QueryParam:
+      name: q
+      in: query
+      schema:
+        type: string
+    XClientHeader:
+      name: X-Client
+      in: header
+      required: false
+      schema:
+        type: string
+        enum: [web, mobile]
+        example: web
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Reusing a key with the same body returns the original response; reusing it with a different body returns 409 INVALID_STATE.
+      schema:
+        type: string
+        format: uuid
+        example: 99999999-9999-4999-8999-999999999999
+
+  responses:
+    ValidationError:
+      description: Validation error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: VALIDATION_ERROR
+              message: Invalid request payload
+              details:
+                - field: qty
+                  message: Must be greater than 0
+    UnauthorizedError:
+      description: Authentication failed or required
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: UNAUTHENTICATED
+              message: Missing or invalid access token
+              details: []
+    ForbiddenError:
+      description: Insufficient permissions or location scope
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: FORBIDDEN
+              message: You do not have permission to perform this action
+              details: []
+    NotFoundError:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: NOT_FOUND
+              message: Resource not found
+              details: []
+    ConflictError:
+      description: Conflict or invalid state transition
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: INSUFFICIENT_STOCK
+              message: Available stock is insufficient for this operation
+              details: []
+    UnprocessableError:
+      description: Business rule violation
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: SELF_APPROVAL
+              message: Users cannot approve their own requests
+              details: []
+    AccountLockedError:
+      description: Account locked due to failed login attempts
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: ACCOUNT_LOCKED
+              message: Account locked after repeated failed login attempts
+              details: []
+    RateLimitedError:
+      description: Too many requests
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: RATE_LIMITED
+              message: Too many requests, please try again later
+              details: []
+
+  schemas:
+    Role:
+      type: string
+      enum: [ADMIN, STAFF]
+      example: STAFF
+
+    UserStatus:
+      type: string
+      enum: [ACTIVE, INACTIVE, BLOCKED, LOCKED]
+      example: ACTIVE
+
+    ThemePreference:
+      type: string
+      enum: [CLASSIC, OCEAN, TEAL, LAVENDER, SAND, SLATE]
+      default: CLASSIC
+      example: CLASSIC
+
+    UpdatePreferencesInput:
+      type: object
+      required: [theme]
+      additionalProperties: false
+      properties:
+        theme:
+          $ref: "#/components/schemas/ThemePreference"
+
+    Permissions:
+      type: object
+      required:
+        - viewCost
+        - editItems
+        - createTransfers
+        - exportData
+        - printLabels
+        - approveSmallAdjustments
+        - approvalLimitQty
+      properties:
+        viewCost:
+          type: boolean
+          example: false
+        editItems:
+          type: boolean
+          example: false
+        createTransfers:
+          type: boolean
+          example: true
+        exportData:
+          type: boolean
+          example: false
+        printLabels:
+          type: boolean
+          example: true
+        approveSmallAdjustments:
+          type: boolean
+          example: false
+        approvalLimitQty:
+          type: number
+          example: 5
+
+    User:
+      type: object
+      required:
+        - id
+        - name
+        - email
+        - role
+        - status
+        - mustChangePassword
+        - twoFactorEnabled
+        - theme
+        - permissions
+        - locationIds
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 11111111-1111-4111-8111-111111111111
+        name:
+          type: string
+          minLength: 2
+          maxLength: 50
+          pattern: "^[A-Za-z]+(?: [A-Za-z]+)*$"
+          example: Sanyam Gehlot
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          example: staff@smartinventory.local
+        phone:
+          type: string
+          pattern: "^[6-9][0-9]{9}$"
+          example: "9876543210"
+        role:
+          $ref: "#/components/schemas/Role"
+        status:
+          $ref: "#/components/schemas/UserStatus"
+        mustChangePassword:
+          type: boolean
+          example: false
+        twoFactorEnabled:
+          type: boolean
+          example: false
+        theme:
+          $ref: "#/components/schemas/ThemePreference"
+        permissions:
+          $ref: "#/components/schemas/Permissions"
+        locationIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          example:
+            - 22222222-2222-4222-8222-222222222221
+
+    CreateUserInput:
+      type: object
+      additionalProperties: false
+      required: [name, email, role, permissions, locationIds]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 70
+          pattern: "^\\s*[A-Za-z]+(?: [A-Za-z]+)*\\s*$"
+          example: Sanyam Gehlot
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          example: staff@smartinventory.local
+        phone:
+          type: string
+          pattern: "^\\s*(?:\\+?91[\\s-]*)?0?[6-9](?:[\\s-]*[0-9]){9}\\s*$"
+          example: "9876543210"
+        role:
+          $ref: "#/components/schemas/Role"
+        permissions:
+          $ref: "#/components/schemas/Permissions"
+        locationIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    UpdateUserInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 70
+          pattern: "^\\s*[A-Za-z]+(?: [A-Za-z]+)*\\s*$"
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        phone:
+          type: string
+          pattern: "^(?:|\\s*(?:\\+?91[\\s-]*)?0?[6-9](?:[\\s-]*[0-9]){9}\\s*)$"
+        role:
+          $ref: "#/components/schemas/Role"
+        status:
+          $ref: "#/components/schemas/UserStatus"
+        permissions:
+          $ref: "#/components/schemas/Permissions"
+        locationIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    LocationType:
+      type: string
+      enum: [WAREHOUSE, STORE, DAMAGE, QUARANTINE]
+      example: WAREHOUSE
+
+    Location:
+      type: object
+      required: [id, name, code, type, active, allowNegative]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 22222222-2222-4222-8222-222222222221
+        name:
+          type: string
+          example: Main Warehouse
+        code:
+          type: string
+          example: WH-MAIN
+        type:
+          $ref: "#/components/schemas/LocationType"
+        active:
+          type: boolean
+          example: true
+        allowNegative:
+          type: boolean
+          example: false
+
+    LocationInput:
+      type: object
+      required: [name, code, type]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          example: Main Warehouse
+        code:
+          type: string
+          minLength: 1
+          maxLength: 24
+          example: WH-MAIN
+        type:
+          $ref: "#/components/schemas/LocationType"
+        active:
+          type: boolean
+          default: true
+        allowNegative:
+          type: boolean
+          default: false
+
+    LocationPatchInput:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        code:
+          type: string
+          minLength: 1
+          maxLength: 24
+        type:
+          $ref: "#/components/schemas/LocationType"
+        active:
+          type: boolean
+        allowNegative:
+          type: boolean
+
+    Bin:
+      type: object
+      required: [id, locationId, code]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 33333333-3333-4333-8333-333333333331
+        locationId:
+          type: string
+          format: uuid
+          example: 22222222-2222-4222-8222-222222222221
+        code:
+          type: string
+          example: A-01-01
+
+    Category:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 44444444-4444-4444-8444-444444444441
+        name:
+          type: string
+          example: Power Tools
+        parentId:
+          type: string
+          format: uuid
+
+    Brand:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 55555555-5555-4555-8555-555555555551
+        name:
+          type: string
+          example: Bosch
+
+    Unit:
+      type: object
+      required: [id, name, symbol]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 66666666-6666-4666-8666-666666666661
+        name:
+          type: string
+          example: Piece
+        symbol:
+          type: string
+          example: pcs
+
+    Item:
+      type: object
+      required: [id, sku, name, categoryId, unitId, archived]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 77777777-7777-4777-8777-777777777771
+        sku:
+          type: string
+          example: SKU-001
+        name:
+          type: string
+          example: Cordless Drill 18V
+        barcode:
+          type: string
+          example: "8901234567890"
+        categoryId:
+          type: string
+          format: uuid
+          example: 44444444-4444-4444-8444-444444444441
+        brandId:
+          type: string
+          format: uuid
+          example: 55555555-5555-4555-8555-555555555551
+        unitId:
+          type: string
+          format: uuid
+          example: 66666666-6666-4666-8666-666666666661
+        imageUrl:
+          type: string
+          example: /uploads/drill.jpg
+        costPrice:
+          type: string
+          description: Absent unless user has viewCost permission
+          example: "950.00"
+        sellingPrice:
+          type: string
+          example: "1250.50"
+        archived:
+          type: boolean
+          example: false
+
+    CsvImportInput:
+      type: object
+      required: [csv]
+      additionalProperties: false
+      properties:
+        csv:
+          type: string
+          minLength: 1
+          maxLength: 2000000
+
+    CsvImportRowError:
+      type: object
+      required: [row, field, message]
+      properties:
+        row:
+          type: integer
+        sku:
+          type: string
+        field:
+          type: string
+        message:
+          type: string
+
+    CsvImportPreviewRow:
+      type: object
+      required: [row, sku, name, categoryId, categoryName, unitId, unitSymbol]
+      properties:
+        row:
+          type: integer
+        sku:
+          type: string
+        name:
+          type: string
+        barcode:
+          type: string
+        categoryId:
+          type: string
+          format: uuid
+        categoryName:
+          type: string
+        brandId:
+          type: string
+          format: uuid
+        brandName:
+          type: string
+        unitId:
+          type: string
+          format: uuid
+        unitSymbol:
+          type: string
+        costPrice:
+          type: string
+        sellingPrice:
+          type: string
+
+    CsvImportPreviewResult:
+      type: object
+      required: [totalRows, validCount, errorCount, validRows, errors]
+      properties:
+        totalRows:
+          type: integer
+        validCount:
+          type: integer
+        errorCount:
+          type: integer
+        validRows:
+          type: array
+          items:
+            $ref: "#/components/schemas/CsvImportPreviewRow"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/CsvImportRowError"
+
+    CsvImportCommitResult:
+      type: object
+      required: [createdCount, items]
+      properties:
+        createdCount:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Item"
+
+    CreateItemInput:
+      type: object
+      required: [sku, name, categoryId, unitId]
+      additionalProperties: false
+      properties:
+        sku:
+          type: string
+          minLength: 1
+          maxLength: 64
+          example: SKU-001
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          example: Cordless Drill 18V
+        barcode:
+          type: string
+          maxLength: 64
+          example: "8901234567890"
+        categoryId:
+          type: string
+          format: uuid
+        brandId:
+          type: string
+          format: uuid
+        unitId:
+          type: string
+          format: uuid
+        imageUrl:
+          type: string
+        costPrice:
+          type: string
+          maxLength: 11
+          pattern: "^(0|[1-9]\\d*)(\\.\\d{1,2})?$"
+          example: "950.00"
+        sellingPrice:
+          type: string
+          maxLength: 11
+          pattern: "^(0|[1-9]\\d*)(\\.\\d{1,2})?$"
+          example: "1250.50"
+
+    UpdateItemInput:
+      type: object
+      additionalProperties: false
+      properties:
+        sku:
+          type: string
+          minLength: 1
+          maxLength: 64
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        barcode:
+          type: string
+          maxLength: 64
+        categoryId:
+          type: string
+          format: uuid
+        brandId:
+          type: string
+          format: uuid
+        unitId:
+          type: string
+          format: uuid
+        imageUrl:
+          type: string
+        costPrice:
+          type: string
+          maxLength: 11
+          pattern: "^(0|[1-9]\\d*)(\\.\\d{1,2})?$"
+        sellingPrice:
+          type: string
+          maxLength: 11
+          pattern: "^(0|[1-9]\\d*)(\\.\\d{1,2})?$"
+        archived:
+          type: boolean
+
+    StockHealth:
+      type: string
+      enum: [HEALTHY, LOW, OUT]
+      example: HEALTHY
+
+    StockLevel:
+      type: object
+      required:
+        - itemId
+        - itemName
+        - sku
+        - locationId
+        - onHand
+        - reserved
+        - available
+        - damaged
+        - inTransit
+        - health
+      properties:
+        itemId:
+          type: string
+          format: uuid
+          example: 77777777-7777-4777-8777-777777777771
+        itemName:
+          type: string
+          example: Cordless Drill 18V
+        sku:
+          type: string
+          example: SKU-001
+        locationId:
+          type: string
+          format: uuid
+          example: 22222222-2222-4222-8222-222222222221
+        locationName:
+          type: string
+          example: Main Warehouse
+        binId:
+          type: string
+          format: uuid
+          example: 33333333-3333-4333-8333-333333333331
+        binCode:
+          type: string
+          example: A-01-01
+        imageUrl:
+          type: string
+          example: /uploads/drill.jpg
+        unitSymbol:
+          type: string
+          example: pcs
+        onHand:
+          type: number
+          example: 25
+        reserved:
+          type: number
+          example: 2
+        available:
+          type: number
+          example: 23
+        damaged:
+          type: number
+          example: 0
+        inTransit:
+          type: number
+          example: 5
+        reorderLevel:
+          type: number
+          example: 10
+        health:
+          $ref: "#/components/schemas/StockHealth"
+
+    ReorderRule:
+      type: object
+      required: [locationId, min, max, reorderLevel]
+      additionalProperties: false
+      properties:
+        locationId:
+          type: string
+          format: uuid
+          example: 22222222-2222-4222-8222-222222222221
+        min:
+          type: number
+          minimum: 0
+          maximum: 1000000
+          example: 5
+        max:
+          type: number
+          minimum: 0
+          maximum: 1000000
+          example: 50
+        reorderLevel:
+          type: number
+          minimum: 0
+          maximum: 1000000
+          example: 10
+
+    MovementType:
+      type: string
+      enum:
+        - OPENING
+        - STOCK_IN
+        - STOCK_OUT
+        - TRANSFER_OUT
+        - TRANSFER_IN
+        - ADJUSTMENT
+        - DAMAGE
+        - WRITE_OFF
+        - BIN_MOVE
+        - REVERSAL
+      example: STOCK_IN
+
+    Movement:
+      type: object
+      required:
+        - id
+        - type
+        - itemId
+        - itemName
+        - locationId
+        - qty
+        - userId
+        - userName
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 88888888-8888-4888-8888-888888888881
+        type:
+          $ref: "#/components/schemas/MovementType"
+        itemId:
+          type: string
+          format: uuid
+          example: 77777777-7777-4777-8777-777777777771
+        itemName:
+          type: string
+          example: Cordless Drill 18V
+        locationId:
+          type: string
+          format: uuid
+          example: 22222222-2222-4222-8222-222222222221
+        binId:
+          type: string
+          format: uuid
+          example: 33333333-3333-4333-8333-333333333331
+        qty:
+          type: number
+          description: Signed quantity
+          example: 10
+        reasonCode:
+          type: string
+          example: SUPPLIER_RECEIPT
+        note:
+          type: string
+          example: Received from vendor
+        userId:
+          type: string
+          format: uuid
+          example: 11111111-1111-4111-8111-111111111111
+        userName:
+          type: string
+          example: Sanyam Gehlot
+        approvedById:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-12-14T10:15:00.000Z"
+        reversalOfId:
+          type: string
+          format: uuid
+
+    Line:
+      type: object
+      required: [itemId, qty]
+      properties:
+        itemId:
+          type: string
+          format: uuid
+          example: 77777777-7777-4777-8777-777777777771
+        qty:
+          type: number
+          minimum: 0.001
+          example: 10
+        binId:
+          type: string
+          format: uuid
+
+    RequestType:
+      type: string
+      enum: [ADJUSTMENT, DAMAGE, EXPIRED, WRITE_OFF, NEW_ITEM]
+      example: DAMAGE
+
+    RequestStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED, SENT_BACK, CANCELLED]
+      example: PENDING
+
+    UserSummary:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 11111111-1111-4111-8111-111111111111
+        name:
+          type: string
+          example: Sanyam Gehlot
+
+    NewItemDraft:
+      type: object
+      required: [name, categoryId, unitId]
+      properties:
+        name:
+          type: string
+          example: Heavy Duty Gloves
+        categoryId:
+          type: string
+          format: uuid
+        unitId:
+          type: string
+          format: uuid
+        barcode:
+          type: string
+          example: "8901234567899"
+
+    RequestInput:
+      type: object
+      required: [type, locationId]
+      properties:
+        type:
+          $ref: "#/components/schemas/RequestType"
+        locationId:
+          type: string
+          format: uuid
+        itemId:
+          type: string
+          format: uuid
+        binId:
+          type: string
+          format: uuid
+        qtyDelta:
+          type: number
+          description: Positive quantity to remove for DAMAGE/EXPIRED/WRITE_OFF; signed difference for ADJUSTMENT; omitted for NEW_ITEM.
+          example: 2
+        reasonCode:
+          type: string
+          example: BROKEN_IN_HANDLING
+        note:
+          type: string
+          example: Dropped during shelf restock
+        photoUrls:
+          type: array
+          items:
+            type: string
+          example:
+            - /uploads/damage-1.jpg
+        newItem:
+          $ref: "#/components/schemas/NewItemDraft"
+
+    Request:
+      type: object
+      required:
+        - id
+        - type
+        - status
+        - locationId
+        - photoUrls
+        - requestedBy
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1
+        type:
+          $ref: "#/components/schemas/RequestType"
+        status:
+          $ref: "#/components/schemas/RequestStatus"
+        itemId:
+          type: string
+          format: uuid
+          example: 77777777-7777-4777-8777-777777777771
+        locationId:
+          type: string
+          format: uuid
+          example: 22222222-2222-4222-8222-222222222221
+        binId:
+          type: string
+          format: uuid
+        qtyDelta:
+          type: number
+          description: Positive quantity to remove for DAMAGE/EXPIRED/WRITE_OFF; signed difference for ADJUSTMENT; omitted for NEW_ITEM.
+          example: 2
+        systemQty:
+          type: number
+          description: Admin only
+          example: 25
+        reasonCode:
+          type: string
+          example: BROKEN_IN_HANDLING
+        note:
+          type: string
+          example: Dropped during shelf restock
+        photoUrls:
+          type: array
+          items:
+            type: string
+          example:
+            - /uploads/damage-1.jpg
+        newItem:
+          $ref: "#/components/schemas/NewItemDraft"
+        requestedBy:
+          $ref: "#/components/schemas/UserSummary"
+        decidedBy:
+          $ref: "#/components/schemas/UserSummary"
+        decisionComment:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-12-14T10:20:00.000Z"
+        decidedAt:
+          type: string
+          format: date-time
+
+    TransferStatus:
+      type: string
+      enum: [PENDING_APPROVAL, IN_TRANSIT, RECEIVED, MISMATCH, REJECTED, CANCELLED]
+      example: IN_TRANSIT
+
+    TransferLine:
+      type: object
+      required: [itemId, itemName, sentQty]
+      properties:
+        itemId:
+          type: string
+          format: uuid
+          example: 77777777-7777-4777-8777-777777777771
+        itemName:
+          type: string
+          example: Cordless Drill 18V
+        sentQty:
+          type: number
+          example: 15
+        receivedQty:
+          type: number
+          example: 14
+
+    Transfer:
+      type: object
+      required:
+        - id
+        - number
+        - fromLocationId
+        - toLocationId
+        - status
+        - lines
+        - createdBy
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1
+        number:
+          type: string
+          example: TRF-2026-0001
+        fromLocationId:
+          type: string
+          format: uuid
+          example: 22222222-2222-4222-8222-222222222221
+        toLocationId:
+          type: string
+          format: uuid
+          example: 22222222-2222-4222-8222-222222222222
+        status:
+          $ref: "#/components/schemas/TransferStatus"
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/TransferLine"
+        createdBy:
+          $ref: "#/components/schemas/UserSummary"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-12-14T10:25:00.000Z"
+
+    Task:
+      type: object
+      required: [id, type, refId, title, locationId, itemCount, priority, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: cccccccc-cccc-4ccc-8ccc-ccccccccccc1
+        type:
+          type: string
+          enum: [RECEIVE_TRANSFER, FIX_REQUEST]
+          example: RECEIVE_TRANSFER
+        refId:
+          type: string
+          format: uuid
+          example: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1
+        title:
+          type: string
+          example: Receive TRF-2026-0001 from Main Warehouse
+        locationId:
+          type: string
+          format: uuid
+          example: 22222222-2222-4222-8222-222222222222
+        itemCount:
+          type: integer
+          example: 3
+        priority:
+          type: string
+          enum: [NORMAL, HIGH]
+          example: HIGH
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-12-14T10:25:00.000Z"
+
+    Notification:
+      type: object
+      required: [id, type, title, body, read, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: dddddddd-dddd-4ddd-8ddd-ddddddddddd1
+        type:
+          type: string
+          enum:
+            - LOW_STOCK
+            - REQUEST_PENDING
+            - REQUEST_DECIDED
+            - TRANSFER_INCOMING
+            - TRANSFER_MISMATCH
+            - MANUAL_RECEIPT
+          example: LOW_STOCK
+        title:
+          type: string
+          example: Low stock alert
+        body:
+          type: string
+          example: Safety Helmet is below reorder level at Store A
+        refType:
+          type: string
+          example: ITEM
+        refId:
+          type: string
+          format: uuid
+          example: 77777777-7777-4777-8777-777777777772
+        read:
+          type: boolean
+          example: false
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-12-14T10:30:00.000Z"
+
+    ReasonCode:
+      type: object
+      required: [code, label, appliesTo]
+      properties:
+        code:
+          type: string
+          example: BROKEN_IN_HANDLING
+        label:
+          type: string
+          example: Broken during handling
+        appliesTo:
+          type: array
+          items:
+            type: string
+          example: [DAMAGE, ADJUSTMENT]
+
+    Settings:
+      type: object
+      required:
+        - transferApprovalQty
+        - adjustmentApprovalQty
+        - photoRequiredAboveQty
+        - reasonCodes
+      properties:
+        transferApprovalQty:
+          type: number
+          minimum: 0
+          maximum: 1000000
+          example: 0
+        adjustmentApprovalQty:
+          type: number
+          example: 5
+        photoRequiredAboveQty:
+          type: number
+          example: 3
+        reasonCodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReasonCode"
+
+    DashboardSummary:
+      type: object
+      required:
+        - stockValue
+        - skuCount
+        - health
+        - pendingApprovals
+        - movementsByDay
+        - lowStock
+      properties:
+        stockValue:
+          type: string
+          example: "125430.50"
+        skuCount:
+          type: integer
+          example: 20
+        health:
+          type: object
+          required: [healthy, low, out]
+          properties:
+            healthy:
+              type: integer
+              example: 16
+            low:
+              type: integer
+              example: 3
+            out:
+              type: integer
+              example: 1
+        pendingApprovals:
+          type: integer
+          example: 4
+        movementsByDay:
+          type: array
+          description: Covers the last 7 days including today, grouped by company timezone else UTC.
+          items:
+            type: object
+            required: [date, inQty, outQty]
+            properties:
+              date:
+                type: string
+                format: date
+                example: "2026-12-14"
+              inQty:
+                type: number
+                example: 45
+              outQty:
+                type: number
+                example: 18
+        lowStock:
+          type: array
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/StockLevel"
+
+    PaginationMeta:
+      type: object
+      required: [page, limit, total]
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 1
+
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_ERROR
+        - UNAUTHENTICATED
+        - INVALID_CREDENTIALS
+        - FORBIDDEN
+        - LOCATION_FORBIDDEN
+        - PASSWORD_CHANGE_REQUIRED
+        - NOT_FOUND
+        - DUPLICATE_BARCODE
+        - DUPLICATE_SKU
+        - DUPLICATE_EMAIL
+        - DUPLICATE_PHONE
+        - INVALID_STATE
+        - INSUFFICIENT_STOCK
+        - REASON_REQUIRED
+        - PHOTO_REQUIRED
+        - SELF_APPROVAL
+        - ACCOUNT_LOCKED
+        - RATE_LIMITED
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              $ref: "#/components/schemas/ErrorCode"
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                type: object
+                additionalProperties: true

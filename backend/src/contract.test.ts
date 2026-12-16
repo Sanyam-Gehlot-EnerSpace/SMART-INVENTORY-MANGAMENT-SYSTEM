@@ -198,4 +198,10 @@ describe('OpenAPI contract completeness, CORS, web cookies, and LAN binding', ()
       });
     }
   });
+
+  it('keeps backend/openapi.yaml identical to docs/api/openapi.yaml for serverless bundling', () => {
+    const docsYaml = fs.readFileSync(openApiPath, 'utf8');
+    const backendYaml = fs.readFileSync(path.resolve(__dirname, '../openapi.yaml'), 'utf8');
+    expect(backendYaml).toBe(docsYaml);
+  });
 });

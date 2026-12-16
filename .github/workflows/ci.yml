@@ -39,6 +39,7 @@ jobs:
       - run: npm test
         env:
           DATABASE_URL: postgresql://inventory:inventory@localhost:5432/inventory
+          DIRECT_URL: postgresql://inventory:inventory@localhost:5432/inventory
           JWT_SECRET: ci-test-secret
           NODE_ENV: test
       - run: npm run build

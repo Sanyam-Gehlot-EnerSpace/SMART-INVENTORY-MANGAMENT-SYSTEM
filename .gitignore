@@ -12,3 +12,7 @@ env.json
 Thumbs.db
 /uploads/
 /backend/uploads/
+*.jks
+*.keystore
+key.properties
+staff-app/android/key.properties

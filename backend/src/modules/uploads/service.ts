@@ -1,12 +1,13 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { put } from '@vercel/blob';
 import { env } from '../../config/env.js';
 import { writeAuditLog } from '../../lib/audit.js';
 import { prisma } from '../../lib/db.js';
 import { AppError } from '../../lib/errors.js';
 
-export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 export interface UploadedFileInput {
   buffer: Buffer;
@@ -53,7 +54,7 @@ export async function saveUploadedImage(
   }
 
   if (file.buffer.length > MAX_UPLOAD_BYTES || file.size > MAX_UPLOAD_BYTES) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'File exceeds maximum allowed size of 5 MB');
+    throw new AppError(400, 'VALIDATION_ERROR', 'File exceeds maximum allowed size of 4 MB');
   }
 
   const ext = detectImageExtension(file.buffer, file.mimetype.toLowerCase());
@@ -63,10 +64,30 @@ export async function saveUploadedImage(
 
   const fileId = crypto.randomUUID();
   const filename = `${fileId}${ext}`;
-  const uploadRoot = path.resolve(env.uploadDir);
-  await fs.mkdir(uploadRoot, { recursive: true });
-  const destination = path.join(uploadRoot, filename);
-  await fs.writeFile(destination, file.buffer);
+  const mimeType = ext === '.jpg' ? 'image/jpeg' : 'image/png';
+
+  let url: string;
+  if (env.blobReadWriteToken) {
+    const blob = await put(`uploads/${filename}`, file.buffer, {
+      access: 'public',
+      token: env.blobReadWriteToken,
+      contentType: mimeType,
+      addRandomSuffix: false,
+    });
+    url = blob.url;
+  } else if (env.isVercel) {
+    throw new AppError(
+      500,
+      'VALIDATION_ERROR',
+      'BLOB_READ_WRITE_TOKEN is not configured for image uploads',
+    );
+  } else {
+    const uploadRoot = path.resolve(env.uploadDir);
+    await fs.mkdir(uploadRoot, { recursive: true });
+    const destination = path.join(uploadRoot, filename);
+    await fs.writeFile(destination, file.buffer);
+    url = `${env.publicUrl}/uploads/${filename}`;
+  }
 
   await writeAuditLog(prisma, {
     userId: actor.id,
@@ -75,14 +96,12 @@ export async function saveUploadedImage(
     entityId: fileId,
     new: {
       filename,
-      mimeType: ext === '.jpg' ? 'image/jpeg' : 'image/png',
+      mimeType,
       size: file.buffer.length,
     },
     device: actor.device ?? null,
     ip: actor.ip ?? null,
   });
 
-  return {
-    url: `${env.publicUrl}/uploads/${filename}`,
-  };
+  return { url };
 }

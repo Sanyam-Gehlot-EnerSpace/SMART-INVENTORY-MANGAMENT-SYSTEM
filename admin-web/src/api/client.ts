@@ -1,7 +1,8 @@
 import { ApiError, type ApiErrorResponse } from './errors';
 import type { operations } from './schema';
 
-export const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:4010';
+const rawApiUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
+export const API_BASE_URL = (rawApiUrl && rawApiUrl.length > 0 ? rawApiUrl : '/api/v1').replace(/\/+$/, '');
 
 let accessToken: string | null = null;
 let inFlightRefresh: Promise<string | null> | null = null;

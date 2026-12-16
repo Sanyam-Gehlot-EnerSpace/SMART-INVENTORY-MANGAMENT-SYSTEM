@@ -44,6 +44,11 @@ const SEED_ITEMS: Array<{
 ];
 
 export async function runSeed(client?: PrismaClient): Promise<void> {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_PROD_SEED !== 'true') {
+    throw new Error(
+      'Refusing to seed demo credentials/data in production. Use "npm run admin:create" instead.',
+    );
+  }
   const prisma = client ?? new PrismaClient();
   const shouldDisconnect = !client;
 

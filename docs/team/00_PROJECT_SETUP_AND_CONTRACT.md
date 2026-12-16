@@ -209,7 +209,7 @@ DashboardSummary { stockValue, skuCount, health:{healthy,low,out}, pendingApprov
 | POST `/stock/adjustments` | A, P within `approvalLimitQty` | `{locationId,itemId,binId?,qtyDelta,reasonCode,note?}` → `Movement` |
 | POST `/stock/bin-moves` | A S | `{locationId,itemId,fromBinId,toBinId,qty}` |
 | POST `/stock/movements/{id}/reverse` | A | `{note}` → `Movement` |
-| POST `/uploads` | A S | multipart `file` (jpg/png, max 5 MB) → absolute `{url}` (`PUBLIC_URL`, public GET) |
+| POST `/uploads` | A S | multipart `file` (jpg/png, max 4 MB) → absolute `{url}` (`PUBLIC_URL` or Blob) |
 | GET `/requests`, `/requests/{id}` | A, S(own) | `?status&type` |
 | POST `/requests` | S | `{type,locationId,itemId?,binId?,qtyDelta?,reasonCode?,note?,photoUrls?,newItem?}` |
 | PUT `/requests/{id}` | S(own, SENT_BACK) | resubmit, same body → PENDING |

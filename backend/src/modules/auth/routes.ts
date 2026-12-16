@@ -3,6 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { env } from '../../config/env.js';
 import { sendData } from '../../lib/respond.js';
 import { authenticate } from '../../middleware/auth.js';
+import { PostgresRateLimitStore } from '../../middleware/rate-limit-store.js';
 import { serializeUser } from '../users/serializer.js';
 import * as authService from './service.js';
 
@@ -48,6 +49,8 @@ export function createAuthRateLimiter(options: AuthRouterOptions = {}) {
     limit: options.authRateLimitMax ?? (env.nodeEnv === 'test' ? 1000 : 20),
     standardHeaders: 'draft-7',
     legacyHeaders: false,
+    store: new PostgresRateLimitStore('auth'),
+    validate: { singleCount: false },
     handler: (_req: Request, res: Response) => {
       res.status(429).json({
         error: {

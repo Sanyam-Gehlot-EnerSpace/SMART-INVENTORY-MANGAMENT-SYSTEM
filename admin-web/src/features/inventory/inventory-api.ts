@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, apiRequest, createIdempotencyKey } from '../../api/client';
 import { ApiError, type ApiErrorResponse } from '../../api/errors';
+import { compressImageForUpload } from '../../lib/compress-image';
 import type { components, operations } from '../../api/schema';
 
 export type Item = components['schemas']['Item'];
@@ -36,8 +37,9 @@ type GenerateBarcodeResponse =
   operations['generateItemBarcode']['responses']['200']['content']['application/json'];
 
 export async function uploadItemImage(file: File): Promise<string> {
+  const readyFile = await compressImageForUpload(file);
   const body = new FormData();
-  body.append('file', file);
+  body.append('file', readyFile);
   const response = await apiFetch('/uploads', {
     method: 'POST',
     body,
