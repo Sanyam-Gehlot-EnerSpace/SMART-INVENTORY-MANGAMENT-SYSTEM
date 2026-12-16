@@ -1253,9 +1253,11 @@ paths:
             schema:
               type: object
               required: [rules]
+              additionalProperties: false
               properties:
                 rules:
                   type: array
+                  maxItems: 100
                   items:
                     $ref: "#/components/schemas/ReorderRule"
       responses:
@@ -1271,10 +1273,14 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/ReorderRule"
+        "400":
+          $ref: "#/components/responses/ValidationError"
         "403":
           $ref: "#/components/responses/ForbiddenError"
         "404":
           $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
 
   /items/{id}/barcode:
     post:
@@ -1431,6 +1437,8 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/Movement"
+        "400":
+          $ref: "#/components/responses/ValidationError"
         "403":
           $ref: "#/components/responses/ForbiddenError"
         "409":
@@ -2921,6 +2929,7 @@ components:
     CreateItemInput:
       type: object
       required: [sku, name, categoryId, unitId]
+      additionalProperties: false
       properties:
         sku:
           type: string
@@ -2949,13 +2958,18 @@ components:
           type: string
         costPrice:
           type: string
+          maxLength: 11
+          pattern: "^(0|[1-9]\\d*)(\\.\\d{1,2})?$"
           example: "950.00"
         sellingPrice:
           type: string
+          maxLength: 11
+          pattern: "^(0|[1-9]\\d*)(\\.\\d{1,2})?$"
           example: "1250.50"
 
     UpdateItemInput:
       type: object
+      additionalProperties: false
       properties:
         sku:
           type: string
@@ -2981,8 +2995,12 @@ components:
           type: string
         costPrice:
           type: string
+          maxLength: 11
+          pattern: "^(0|[1-9]\\d*)(\\.\\d{1,2})?$"
         sellingPrice:
           type: string
+          maxLength: 11
+          pattern: "^(0|[1-9]\\d*)(\\.\\d{1,2})?$"
         archived:
           type: boolean
 
@@ -3059,6 +3077,7 @@ components:
     ReorderRule:
       type: object
       required: [locationId, min, max, reorderLevel]
+      additionalProperties: false
       properties:
         locationId:
           type: string
@@ -3066,12 +3085,18 @@ components:
           example: 22222222-2222-4222-8222-222222222221
         min:
           type: number
+          minimum: 0
+          maximum: 1000000
           example: 5
         max:
           type: number
+          minimum: 0
+          maximum: 1000000
           example: 50
         reorderLevel:
           type: number
+          minimum: 0
+          maximum: 1000000
           example: 10
 
     MovementType:
@@ -3469,7 +3494,9 @@ components:
       properties:
         transferApprovalQty:
           type: number
-          example: 20
+          minimum: 0
+          maximum: 1000000
+          example: 0
         adjustmentApprovalQty:
           type: number
           example: 5

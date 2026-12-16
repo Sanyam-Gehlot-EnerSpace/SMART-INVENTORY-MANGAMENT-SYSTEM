@@ -232,7 +232,7 @@ DashboardSummary { stockValue, skuCount, health:{healthy,low,out}, pendingApprov
 - `Request.qtyDelta`: DAMAGE, EXPIRED, WRITE_OFF send a **positive** quantity to remove; ADJUSTMENT sends a **signed** difference; NEW_ITEM sends none.
 - NEW_ITEM: admin creates the item via `POST /items` (prefilled from the request), then approves the request.
 - ADJUSTMENT: nothing changes until approval. Nobody approves their own request.
-- Transfers above `transferApprovalQty` start `PENDING_APPROVAL` (reserves source stock; approve moves to `IN_TRANSIT`, reject releases it); otherwise `IN_TRANSIT`. Sender must be assigned to source, receiver to destination.
+- Transfers above `transferApprovalQty` (default `0`, so all staff transfers start `PENDING_APPROVAL` and reserve source stock; approve moves to `IN_TRANSIT` and notifies destination staff; reject releases reservation and notifies creator) require admin approval; admin-created transfers start `IN_TRANSIT` immediately. Sender must be assigned to source, receiver to destination; destination staff see only approved (`IN_TRANSIT`/`RECEIVED`/`MISMATCH`) transfers; nobody approves their own transfer.
 - Mismatch resolve: `ACCEPT` closes as `RECEIVED` and records difference as loss/gain; `ADJUST_SOURCE` returns difference to source and closes as `RECEIVED`.
 - "Undo" in the staff app means **delaying the POST 10 s**, never deleting a posted movement.
 - Only two roles. The "Supervisor" persona is STAFF with `approveSmallAdjustments` (posts small adjustments directly; no approval inbox in Phase 1).

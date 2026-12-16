@@ -1680,7 +1680,7 @@ export interface components {
             appliesTo: string[];
         };
         Settings: {
-            /** @example 20 */
+            /** @example 0 */
             transferApprovalQty: number;
             /** @example 5 */
             adjustmentApprovalQty: number;
@@ -3131,8 +3131,10 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["ValidationError"];
             403: components["responses"]["ForbiddenError"];
             404: components["responses"]["NotFoundError"];
+            409: components["responses"]["ConflictError"];
         };
     };
     generateItemBarcode: {
@@ -3259,6 +3261,7 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["ValidationError"];
             403: components["responses"]["ForbiddenError"];
             409: components["responses"]["ConflictError"];
         };
